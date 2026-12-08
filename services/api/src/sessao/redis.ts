@@ -21,11 +21,21 @@ async function redis(): Promise<Cliente> {
     return cliente;
   }
   if (!conectando) {
-    const novo = createClient({ url: urlDoRedis() });
+    const novo = createClient({
+      url: urlDoRedis(),
+      socket: {
+        connectTimeout: 1000,
+        reconnectStrategy: () => false,
+      },
+    });
     novo.on("error", () => undefined);
     conectando = novo.connect().then(() => {
       cliente = novo;
       return novo;
+    }).catch((erro: unknown) => {
+      conectando = undefined;
+      cliente = undefined;
+      throw erro;
     });
   }
   return conectando;
