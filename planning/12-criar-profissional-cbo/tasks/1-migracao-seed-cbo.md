@@ -7,7 +7,7 @@
 You are implementing part of a larger feature. Read this first:
 - **Spec**: [`planning/12-criar-profissional-cbo/spec.md`](../spec.md) — ALL requirements, technical decisions, patterns and standards. Follow it strictly; do not deviate. If reality contradicts the spec, STOP and follow the deviation protocol (do not improvise silently).
 
-Premises this task leans on, from `## Premissas medidas` and `## Emenda 2026-12-07`: `usuario`, `auditoria`, `paciente` and `schema_migracao` already exist from card #24; this migration must not recreate `usuario` or `auditoria`; `01-postgis.sql` only creates PostGIS; the API module registers only `HealthController`; the CSV has 83 codes and line 33 is `225130`.
+Premises this task leans on, from `## Premissas medidas` and `## Emenda 2026-12-07`: `usuario`, `auditoria`, `paciente` and `schema_migracao` already exist from card #24; this migration must not recreate `usuario` or `auditoria`; PostGIS is created by `projetos/arq/init-multiple-dbs.sh` on database `todasaude`; the API module registers only `HealthController`; the CSV has 83 codes and line 33 is `225130`.
 
 The code lives in this repository (`toda-saude-municipal-ia/`), its own git repository. Run every git command from its root. Work happens on the feature branch named in the spec's `## Execution` (already checked out by `/gm-implement`).
 

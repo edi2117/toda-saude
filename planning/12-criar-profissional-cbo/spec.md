@@ -3,7 +3,7 @@
 ## References
 
 - Card: [#12](https://github.com/edi2117/health_promotion/issues/12) — repo `edi2117/health_promotion`
-- Cadastros: `ESPECIFICACAO-CADASTROS.md` seções 2, 4 e 7
+- Cadastros: `../../../documentos/ESPECIFICACAO-CADASTROS.md` seções 2, 4 e 7
 - Delta já escrito: `openspec/changes/app-gestao/specs/profissionais/spec.md`
 - Catálogo: `cadastros/cbo-cabergs-tiss-2021.csv`
 
@@ -24,7 +24,7 @@
 ## Premissas medidas
 
 - O banco `todasaude` no container `todasaude-postgres`, em 7 dez 2026, só tem a tabela `spatial_ref_sys` e as extensões `plpgsql` e `postgis` (`docker exec todasaude-postgres psql -U todasaude -d todasaude -c '\dt'`). Não há tabela de profissional, usuário ou CBO.
-- `dev/compartilhado/postgres/init/01-postgis.sql:1` só cria a extensão PostGIS.
+- A extensão PostGIS do banco `todasaude` é criada por `projetos/arq/init-multiple-dbs.sh`. O compose próprio `dev/compartilhado` saiu.
 - `services/api/src/app.module.ts:1-7` registra só `HealthController`. `services/api/package.json` não depende de `pg` nem de um ORM.
 - `apps/gestao/app/page.tsx:5-8` mostra o título Gestão, o parágrafo do painel e `<Status />`. `apps/atendimento/app/page.tsx:5-8` mostra o título Atendimento, o parágrafo da estação e `<Status />`. Nenhuma das duas tem formulário de profissional.
 - O CSV tem 83 códigos únicos e o cabeçalho `codigo,descricao`. A linha 33 é `225130,MÉDICO DE FAMÍLIA E COMUNIDADE`. Os 83 códigos caem na tabela de derivação da seção 4.2 (56 medicina, 19 odontologia, 5 apoio, 3 enfermagem, 0 sem papel). Conferido por script nesta sessão.
@@ -205,12 +205,12 @@ O mesmo arquivo importa o Zod e recusa nome vazio. Não há Playwright no repo. 
 
 ## Technical Decisions
 
-- Cadastro na gestão, não no atendimento. Decisão de 7 dez 2026 nesta spec, alinhada a `ESPECIFICACAO-CADASTROS.md` seção 4.3 e à proibição em `openspec/changes/app-atendimento/specs/conduta/spec.md`.
+- Cadastro na gestão, não no atendimento. Decisão de 7 dez 2026 nesta spec, alinhada a `../../../documentos/ESPECIFICACAO-CADASTROS.md` seção 4.3 e à proibição em `openspec/changes/app-atendimento/specs/conduta/spec.md`.
 - Unidade, equipe e microárea são texto obrigatório na ficha. Não nasce lista de território.
 - A senha é temporária, gerada pela API, mostrada uma vez. O Keycloak troca no primeiro acesso. Não há SMTP no compose, então não há e-mail.
 - O dado de login persistido é o e-mail. A senha não tem coluna.
 - Derivação só na API, como em `openspec/changes/app-gestao/design.md`.
-- SQL e `pg`, no mesmo estilo do init em `01-postgis.sql`. Sem ORM.
+- SQL e `pg`. Sem ORM.
 - Inativar, bloquear login e motivo ficam na #14. Esta spec não cria rota de inativação.
 - Serviço social não entra: o CSV não tem o código, e a #13 já cobre a ausência no formulário.
 - Administrador, paciente e autocadastro ficam fora.
