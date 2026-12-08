@@ -1,9 +1,9 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
-import { portasDoAmbiente } from "./auth/keycloak.ts";
+import { portasDoAmbiente } from "./identidade/adaptadores/keycloak/keycloak.ts";
 import { AppModule } from "./app.module.ts";
-import { criarPool } from "./db/pool.ts";
-import { migrar } from "./db/migrate.ts";
+import { criarPool } from "./compartilhado/db/pool.ts";
+import { migrar } from "./compartilhado/db/migrate.ts";
 
 async function bootstrap() {
   const pool = criarPool();

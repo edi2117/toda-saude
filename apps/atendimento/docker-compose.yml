@@ -1,5 +1,5 @@
-# Atendimento. Sobe sozinho e usa a infra compartilhada.
-# Antes: docker compose -f dev/compartilhado/docker-compose.yml up -d
+# Atendimento. Sobe sozinho e usa a infra de projetos/arq.
+# Antes: docker compose up -d em projetos/arq
 # Aqui: docker compose up
 
 name: todasaude-atendimento
@@ -31,11 +31,11 @@ services:
     ports:
       - "3012:3012"
     networks:
-      todasaude:
+      arq-net:
         aliases:
           - atendimento
 
 networks:
-  todasaude:
+  arq-net:
     external: true
-    name: todasaude
+    name: arq-net

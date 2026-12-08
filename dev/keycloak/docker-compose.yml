@@ -1,5 +1,5 @@
-# Identidade. Sobe à parte do banco compartilhado.
-# Antes: docker compose -f dev/compartilhado/docker-compose.yml up -d
+# Identidade. Sobe à parte do stack em projetos/arq.
+# Antes: docker compose up -d em projetos/arq
 # Aqui: docker compose up -d
 
 name: todasaude-keycloak
@@ -22,7 +22,7 @@ services:
       - ./realm:/opt/keycloak/data/import:ro
       - keycloak_data:/opt/keycloak/data
     networks:
-      todasaude:
+      arq-net:
         aliases:
           - keycloak
     healthcheck:
@@ -37,6 +37,6 @@ volumes:
     name: todasaude_keycloak
 
 networks:
-  todasaude:
+  arq-net:
     external: true
-    name: todasaude
+    name: arq-net

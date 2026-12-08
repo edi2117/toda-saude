@@ -1,10 +1,10 @@
 import { type DynamicModule, Module } from "@nestjs/common";
 import type { Pool } from "pg";
-import { POOL, PORTAS, type PortasKeycloak } from "./auth/portas.ts";
-import { EuController } from "./eu.controller.ts";
-import { HealthController } from "./health.controller.ts";
-import { CbosController } from "./profissionais/cbos.controller.ts";
-import { ProfissionaisController } from "./profissionais/profissionais.controller.ts";
+import { POOL, PORTAS, type PortasKeycloak } from "./identidade/dominio/portas.ts";
+import { EuController } from "./identidade/adaptadores/http/eu.controller.ts";
+import { HealthController } from "./compartilhado/http/health.controller.ts";
+import { CbosController } from "./profissionais/adaptadores/http/cbos.controller.ts";
+import { ProfissionaisController } from "./profissionais/adaptadores/http/profissionais.controller.ts";
 
 @Module({})
 export class AppModule {

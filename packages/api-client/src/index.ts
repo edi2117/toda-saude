@@ -19,3 +19,5 @@ export type {
   FichaProfissional,
   Resposta,
 } from "./profissionais";
+export { entrar, sair } from "./sessao";
+export type { CorpoSessao, RespostaSessao } from "./sessao";

@@ -63,6 +63,9 @@ importers:
 
   apps/paciente:
     dependencies:
+      '@todasaude/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
       next:
         specifier: ^15.5.6
         version: 15.5.29(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

@@ -10,16 +10,20 @@ import {
   Patch,
   Post,
 } from "@nestjs/common";
+import path from "node:path";
 import type { Pool } from "pg";
-import { ErroHttp } from "../auth/erro.ts";
-import { POOL, PORTAS, type PortasKeycloak } from "../auth/portas.ts";
-import { carregarCorpoProfissional, criarProfissional } from "./criar.ts";
+import type { Dependencias } from "../../../compartilhado/dependencias.ts";
+import { ErroHttp } from "../../../compartilhado/erro.ts";
+import { usuariosPg } from "../../../identidade/adaptadores/persistencia/usuarios.ts";
+import { POOL, PORTAS, type PortasKeycloak } from "../../../identidade/dominio/portas.ts";
+import { carregarCorpoProfissional, criarProfissional } from "../../aplicacao/criar.ts";
 import {
   atualizarProfissional,
   emitirSenhaTemporaria,
   listarProfissionais,
   obterProfissional,
-} from "./profissionais.service.ts";
+} from "../../aplicacao/profissionais.ts";
+import { profissionaisPg } from "../persistencia/pg.ts";
 
 @Controller()
 export class ProfissionaisController {
@@ -32,7 +36,7 @@ export class ProfissionaisController {
   @HttpCode(201)
   criar(@Body() corpo: unknown, @Headers("authorization") autorizacao?: string) {
     return this.chamar(async () => {
-      const esquema = await carregarCorpoProfissional(__dirname);
+      const esquema = await carregarCorpoProfissional(diretorioDoModulo());
       return criarProfissional({ autorizacao, corpo }, this.deps(), esquema);
     });
   }
@@ -54,7 +58,7 @@ export class ProfissionaisController {
     @Headers("authorization") autorizacao?: string,
   ) {
     return this.chamar(async () => {
-      const esquema = await carregarCorpoProfissional(__dirname);
+      const esquema = await carregarCorpoProfissional(diretorioDoModulo());
       return atualizarProfissional({ autorizacao, id, corpo }, this.deps(), esquema);
     });
   }
@@ -65,8 +69,12 @@ export class ProfissionaisController {
     return this.chamar(() => emitirSenhaTemporaria({ autorizacao, id }, this.deps()));
   }
 
-  private deps() {
-    return { pool: this.pool, portas: this.portas };
+  private deps(): Dependencias {
+    return {
+      usuarios: usuariosPg(this.pool),
+      profissionais: profissionaisPg(this.pool),
+      portas: this.portas,
+    };
   }
 
   private async chamar<T>(acao: () => Promise<T>): Promise<T> {
@@ -79,4 +87,8 @@ export class ProfissionaisController {
       throw erro;
     }
   }
+}
+
+function diretorioDoModulo(): string {
+  return path.resolve(__dirname, "../..");
 }

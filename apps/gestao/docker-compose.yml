@@ -1,5 +1,5 @@
-# Gestão. Sobe sozinha e usa a infra compartilhada.
-# Antes: docker compose -f dev/compartilhado/docker-compose.yml up -d
+# Gestão. Sobe sozinha e usa a infra de projetos/arq.
+# Antes: docker compose up -d em projetos/arq
 # Aqui: docker compose up
 
 name: todasaude-gestao
@@ -31,11 +31,11 @@ services:
     ports:
       - "3013:3013"
     networks:
-      todasaude:
+      arq-net:
         aliases:
           - gestao
 
 networks:
-  todasaude:
+  arq-net:
     external: true
-    name: todasaude
+    name: arq-net

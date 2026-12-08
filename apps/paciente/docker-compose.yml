@@ -1,5 +1,5 @@
-# App do paciente. Sobe sozinho e usa a infra compartilhada.
-# Antes: docker compose -f dev/compartilhado/docker-compose.yml up -d
+# App do paciente. Sobe sozinho e usa a infra de projetos/arq.
+# Antes: docker compose up -d em projetos/arq
 # Aqui: docker compose up
 
 name: todasaude-paciente
@@ -30,11 +30,11 @@ services:
     ports:
       - "3011:3011"
     networks:
-      todasaude:
+      arq-net:
         aliases:
           - paciente
 
 networks:
-  todasaude:
+  arq-net:
     external: true
-    name: todasaude
+    name: arq-net

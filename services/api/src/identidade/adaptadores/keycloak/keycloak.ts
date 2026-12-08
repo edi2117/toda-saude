@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
-import { ErroHttp, RejeicaoUsername } from "./erro.ts";
-import type { AtualizacaoLogin, IdentidadeToken, NovoLogin, PortasKeycloak, UsuarioAdmin } from "./portas";
+import { ErroHttp, RejeicaoUsername } from "../../../compartilhado/erro.ts";
+import type { AtualizacaoLogin, IdentidadeToken, NovoLogin, PortasKeycloak, UsuarioAdmin } from "../../dominio/portas.ts";
 
 export function portasDoAmbiente(
   env: NodeJS.ProcessEnv = process.env,

@@ -1,12 +1,6 @@
-import { randomUUID } from "node:crypto";
-import type { Pool } from "pg";
-import { ErroHttp } from "./erro.ts";
-import type { IdentidadeToken, PortasKeycloak, UsuarioAdmin } from "./portas";
-
-export type Dependencias = {
-  pool: Pool;
-  portas: PortasKeycloak;
-};
+import { ErroHttp } from "../../compartilhado/erro.ts";
+import type { Dependencias } from "../../compartilhado/dependencias.ts";
+import type { IdentidadeToken, PortasKeycloak, UsuarioAdmin } from "../dominio/portas.ts";
 
 export async function exigirGestao(
   autorizacao: string | undefined,
@@ -33,8 +27,7 @@ export async function exigirGestao(
     throw new ErroHttp(401, "Sessão inválida.");
   }
 
-  const usuarioId = await garantirAdministrador(
-    deps.pool,
+  const usuarioId = await deps.usuarios.garantirAdministrador(
     identidade.sub,
     resolvida.email,
     resolvida.nome,
@@ -69,15 +62,13 @@ export async function abrirSessao(
     if (!resolvida.nome) {
       throw new ErroHttp(401, "Sessão inválida.");
     }
-    await garantirAdministrador(deps.pool, identidade.sub, resolvida.email, resolvida.nome);
+    await deps.usuarios.garantirAdministrador(
+      identidade.sub,
+      resolvida.email,
+      resolvida.nome,
+    );
   }
-  const linha = await deps.pool.query<{
-    id: string;
-    tipo: string;
-    email: string;
-    situacao: string;
-  }>("select id, tipo, email, situacao from usuario where keycloak_id = $1", [identidade.sub]);
-  const row = linha.rows[0];
+  const row = await deps.usuarios.buscarSessao(identidade.sub);
   if (!row) {
     throw new ErroHttp(401, "Sessão inválida.");
   }
@@ -125,52 +116,4 @@ async function resolverIdentidade(
 
   if (!nome) nome = username;
   return { email: email.toLowerCase(), nome, papeis: papeis ?? [] };
-}
-
-async function garantirAdministrador(
-  pool: Pool,
-  sub: string,
-  email: string,
-  nome: string,
-): Promise<string> {
-  const existente = await pool.query<{ id: string }>(
-    "select id from usuario where keycloak_id = $1",
-    [sub],
-  );
-  if (existente.rows[0]) return existente.rows[0].id;
-
-  const id = randomUUID();
-  try {
-    await pool.query(
-      `insert into usuario (id, keycloak_id, email, nome, tipo, situacao)
-       values ($1, $2, $3, $4, 'administrador', 'ativo')`,
-      [id, sub, email, nome],
-    );
-    return id;
-  } catch (erro) {
-    if (!ehUnico(erro)) throw erro;
-    if (erro.constraint === "usuario_keycloak_id_key") {
-      const deNovo = await pool.query<{ id: string }>(
-        "select id from usuario where keycloak_id = $1",
-        [sub],
-      );
-      if (deNovo.rows[0]) return deNovo.rows[0].id;
-    }
-    const tipo = await pool.query<{ tipo: string }>(
-      "select tipo from usuario where lower(email) = $1",
-      [email],
-    );
-    const nomeTipo = tipo.rows[0]?.tipo;
-    if (!nomeTipo) throw erro;
-    throw new ErroHttp(409, `E-mail já cadastrado como ${nomeTipo}.`);
-  }
-}
-
-function ehUnico(erro: unknown): erro is { code: string; constraint?: string } {
-  return (
-    typeof erro === "object" &&
-    erro !== null &&
-    "code" in erro &&
-    (erro as { code?: string }).code === "23505"
-  );
 }

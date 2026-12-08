@@ -4,21 +4,24 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { corpoProfissional, servicosCompartilhados } from "../../../packages/contracts/src/index.ts";
-import { ErroHttp, RejeicaoUsername } from "../src/auth/erro.ts";
-import { aplicarAtualizacaoLogin, pedidoDeCriacao, pedidoDeSenha, rejeitaSoUsername } from "../src/auth/keycloak.ts";
-import type { AtualizacaoLogin, IdentidadeToken, NovoLogin, PortasKeycloak, UsuarioAdmin } from "../src/auth/portas.ts";
-import { lerEu } from "../src/eu.ts";
-import { carregarCorpoProfissional, criarProfissional } from "../src/profissionais/criar.ts";
+import type { Dependencias } from "../src/compartilhado/dependencias.ts";
+import { ErroHttp, RejeicaoUsername } from "../src/compartilhado/erro.ts";
+import { usuariosPg } from "../src/identidade/adaptadores/persistencia/usuarios.ts";
+import { aplicarAtualizacaoLogin, pedidoDeCriacao, pedidoDeSenha, rejeitaSoUsername } from "../src/identidade/adaptadores/keycloak/keycloak.ts";
+import type { AtualizacaoLogin, IdentidadeToken, NovoLogin, PortasKeycloak, UsuarioAdmin } from "../src/identidade/dominio/portas.ts";
+import { lerEu } from "../src/identidade/aplicacao/eu.ts";
+import { carregarCorpoProfissional, criarProfissional } from "../src/profissionais/aplicacao/criar.ts";
 import {
   atualizarProfissional,
   emitirSenhaTemporaria,
   listarProfissionais,
   obterProfissional,
-} from "../src/profissionais/profissionais.service.ts";
-import { derivarCbo } from "../src/profissionais/cbo.ts";
-import { tratarCatalogo } from "../src/profissionais/catalogo.ts";
-import { criarPool } from "../src/db/pool.ts";
-import { migrar } from "../src/db/migrate.ts";
+} from "../src/profissionais/aplicacao/profissionais.ts";
+import { derivarCbo } from "../src/profissionais/dominio/cbo.ts";
+import { tratarCatalogo } from "../src/profissionais/aplicacao/catalogo.ts";
+import { profissionaisPg } from "../src/profissionais/adaptadores/persistencia/pg.ts";
+import { criarPool } from "../src/compartilhado/db/pool.ts";
+import { migrar } from "../src/compartilhado/db/migrate.ts";
 
 const fichaValida = {
   nome: "Ana Souza",
@@ -30,6 +33,10 @@ const fichaValida = {
   equipe: "Equipe 1",
   microarea: "01",
 };
+
+function dependencias(pool: ReturnType<typeof criarPool>, portas: PortasKeycloak): Dependencias {
+  return { usuarios: usuariosPg(pool), profissionais: profissionaisPg(pool), portas };
+}
 
 function urlDoTeste(): string {
   const bruta =
@@ -119,7 +126,7 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
   };
   await migrar(pool);
   await pool.query("delete from usuario where keycloak_id like 'teste-guarda-%'");
-  const base = await escutarCatalogo({ pool, portas });
+  const base = await escutarCatalogo(dependencias(pool, portas));
   try {
     const semToken = await pedir(base, "/cbos");
     assert.equal(semToken.status, 401);
@@ -247,7 +254,7 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
   });
   await migrar(pool);
   await limparCriacoes(pool);
-  const deps = { pool, portas };
+  const deps = dependencias(pool, portas);
   const base = await escutarCriacao(deps, esquema);
   const ficha = {
     nome: "Ana Souza",
@@ -347,7 +354,7 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
     assert.equal(semLinha.rowCount, 0);
     falharCriacao = false;
 
-    deps.pool = {
+    const poolFalho = {
       query: pool.query.bind(pool),
       connect: async () => {
         const cliente = await pool.connect();
@@ -360,12 +367,13 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
         };
       },
     } as unknown as typeof pool;
+    deps.profissionais = profissionaisPg(poolFalho);
     const queda = await enviar(base, "/profissionais", "gestao", {
       ...ficha,
       email: "banco.cria@exemplo.com",
       numeroConselho: "888",
     });
-    deps.pool = pool;
+    deps.profissionais = profissionaisPg(pool);
     assert.equal(queda.status, 502);
     assert.deepEqual(queda.corpo, { mensagem: "Não foi possível criar o login." });
     assert.deepEqual(apagados, ["teste-cria-2"]);
@@ -408,7 +416,7 @@ async function limparCriacoes(pool: ReturnType<typeof criarPool>) {
 }
 
 function escutarCriacao(
-  deps: { pool: ReturnType<typeof criarPool>; portas: PortasKeycloak },
+  deps: Dependencias,
   esquema: Awaited<ReturnType<typeof carregarCorpoProfissional>>,
 ) {
   const servidor: Server = createServer(async (req, res) => {
@@ -507,7 +515,7 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
   });
   await migrar(pool);
   await limparFichas(pool);
-  const deps = { pool, portas };
+  const deps = dependencias(pool, portas);
   const base = await escutarFicha(deps, esquema);
   const ana = {
     nome: "Ana Souza",
@@ -756,7 +764,7 @@ test("mantém o username que o Keycloak já tinha quando a troca é recusada", a
 });
 
 function escutarFicha(
-  deps: { pool: ReturnType<typeof criarPool>; portas: PortasKeycloak },
+  deps: Dependencias,
   esquema: Awaited<ReturnType<typeof carregarCorpoProfissional>>,
 ) {
   const servidor: Server = createServer(async (req, res) => {
@@ -843,7 +851,7 @@ async function limparFichas(pool: ReturnType<typeof criarPool>) {
   await pool.query("delete from usuario where keycloak_id like 'teste-ficha-%'");
 }
 
-function escutarCatalogo(deps: { pool: ReturnType<typeof criarPool>; portas: PortasKeycloak }) {
+function escutarCatalogo(deps: Dependencias) {
   const servidor: Server = createServer(async (req, res) => {
     try {
       const corpo = await tratarCatalogo(

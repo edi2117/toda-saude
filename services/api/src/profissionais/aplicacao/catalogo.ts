@@ -1,7 +1,7 @@
-import type { Pool } from "pg";
-import { ErroHttp } from "../auth/erro.ts";
-import { exigirGestao, type Dependencias } from "../auth/guard.ts";
-import { derivarCbo } from "./cbo.ts";
+import type { Dependencias } from "../../compartilhado/dependencias.ts";
+import { ErroHttp } from "../../compartilhado/erro.ts";
+import { exigirGestao } from "../../identidade/aplicacao/sessao.ts";
+import { derivarCbo } from "../dominio/cbo.ts";
 
 export async function tratarCatalogo(
   pedido: { caminho: string; autorizacao?: string },
@@ -10,10 +10,7 @@ export async function tratarCatalogo(
   await exigirGestao(pedido.autorizacao, deps);
 
   if (pedido.caminho === "/cbos") {
-    const lista = await deps.pool.query<{ codigo: string; descricao: string }>(
-      "select codigo, descricao from cbo order by codigo",
-    );
-    return lista.rows;
+    return deps.profissionais.listarCbos();
   }
 
   const prefixo = "/cbos/";
@@ -21,11 +18,7 @@ export async function tratarCatalogo(
     const codigo = decodeURIComponent(pedido.caminho.slice(prefixo.length));
     const derivado = derivarCbo(codigo);
     if (!derivado) throw new ErroHttp(400, "CBO fora do catálogo.");
-    const linha = await deps.pool.query<{ codigo: string; descricao: string }>(
-      "select codigo, descricao from cbo where codigo = $1",
-      [codigo],
-    );
-    const cbo = linha.rows[0];
+    const cbo = await deps.profissionais.buscarCbo(codigo);
     if (!cbo) throw new ErroHttp(400, "CBO fora do catálogo.");
     return {
       codigo: cbo.codigo,
