@@ -251,7 +251,7 @@ export function FormularioProfissional({
           opcoes={vinculoOpcoes}
         />
       </Campo>
-      <Campo rotulo="Carga horária">
+      <Campo rotulo="Carga horária semanal">
         <input
           style={controle}
           inputMode="numeric"
