@@ -149,6 +149,156 @@
           }
         }
       }
+    },
+    {
+      "data": "2026-12-13T19:02:22.138Z",
+      "sha256": "004eac44f4368f2ed287e1f89cac57e5f2951bba7844dab44f73528b04a3d391",
+      "autor": {
+        "dado": "sim",
+        "deploy": "nao",
+        "migration": "sim"
+      },
+      "cliente": null,
+      "politica": {
+        "preset": "gm-github@1",
+        "pack": null,
+        "categorias": [
+          "dado",
+          "deploy",
+          "migration"
+        ]
+      },
+      "categorias": {
+        "dado": {
+          "motivos": [
+            "autor",
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        },
+        "deploy": {
+          "motivos": [
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        },
+        "migration": {
+          "motivos": [
+            "autor",
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        }
+      }
+    },
+    {
+      "data": "2026-12-13T19:14:09.556Z",
+      "sha256": "4875b53caa744c44ecc15148d14721c04344584441e710214025c25ca57e4be3",
+      "autor": {
+        "dado": "sim",
+        "deploy": "nao",
+        "migration": "sim"
+      },
+      "cliente": null,
+      "politica": {
+        "preset": "gm-github@1",
+        "pack": null,
+        "categorias": [
+          "dado",
+          "deploy",
+          "migration"
+        ]
+      },
+      "categorias": {
+        "dado": {
+          "motivos": [
+            "autor",
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        },
+        "deploy": {
+          "motivos": [
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        },
+        "migration": {
+          "motivos": [
+            "autor",
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        }
+      }
+    },
+    {
+      "data": "2026-12-13T19:14:17.251Z",
+      "sha256": "4875b53caa744c44ecc15148d14721c04344584441e710214025c25ca57e4be3",
+      "autor": {
+        "dado": "sim",
+        "deploy": "nao",
+        "migration": "sim"
+      },
+      "cliente": null,
+      "politica": {
+        "preset": "gm-github@1",
+        "pack": null,
+        "categorias": [
+          "dado",
+          "deploy",
+          "migration"
+        ]
+      },
+      "categorias": {
+        "dado": {
+          "motivos": [
+            "autor",
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        },
+        "deploy": {
+          "motivos": [
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        },
+        "migration": {
+          "motivos": [
+            "autor",
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        }
+      }
     }
   ],
   "uniao": {

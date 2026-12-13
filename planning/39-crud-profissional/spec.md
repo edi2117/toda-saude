@@ -51,7 +51,7 @@ Papel e conselho continuam derivados do CBO. O cliente não envia `papel` nem `c
 | Naturalidade ou nacionalidade vazios | `Preencha Naturalidade.` / `Preencha Nacionalidade.` |
 | Logradouro, número do endereço, bairro ou município vazios | `Preencha Logradouro.` / `Preencha Número.` / `Preencha Bairro.` / `Preencha Município.` |
 
-Texto obrigatório segue o helper `texto` já usado em `corpoProfissional`: trim, mínimo 1, máximo do campo. Máximos: `naturalidade` 120, `nacionalidade` 80, `etnia` 80, `logradouro` 200, `numero` 20, `complemento` 120, `bairro` 120, `municipio` 120. `complemento` e `etnia` (quando a cor não é indígena) aceitam vazio e gravam `""`. O corpo não tem `nomeMae` nem `rqe`. CPF, CNS, telefone, CEP, CNES e CNPJ são gravados só com dígitos; máscara na entrada é descartada. `cargaHoraria` é número JSON, não string. A data de hoje é o calendário de `America/Sao_Paulo` no instante do pedido, no formato `AAAA-MM-DD`. CNES e CNPJ usam `superRefine`: os dois vazios são um erro só, `Preencha CNES ou CNPJ.`
+Texto obrigatório segue o helper `texto` já usado em `corpoProfissional`: trim, mínimo 1, máximo do campo. Máximos: `naturalidade` 120, `nacionalidade` 80, `etnia` 80, `logradouro` 200, `numero` 20, `complemento` 120, `bairro` 120, `municipio` 120. `complemento` e `etnia` (quando a cor não é indígena) aceitam vazio e gravam `""`. O corpo não tem `nomeMae` nem `rqe`. CPF, CNS, telefone, CEP, CNES e CNPJ são gravados só com dígitos; máscara na entrada é descartada. `cargaHoraria` é número JSON, não string. A data de hoje é o calendário de `America/Sao_Paulo` no instante do pedido, no formato `AAAA-MM-DD`. A conta usa `Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts` e monta `year-month-day`. Sem biblioteca nova e sem `TZ` na imagem. CNES e CNPJ usam `superRefine`: os dois vazios são um erro só, `Preencha CNES ou CNPJ.`
 
 `numeroConselho` continua sendo o único número de classe. O card chamou esse mesmo número de registro profissional, número de inscrição e número do conselho. A resposta não ganha outras chaves para ele. `ufConselho` é o estado do conselho.
 
@@ -75,6 +75,8 @@ Texto obrigatório segue o helper `texto` já usado em `corpoProfissional`: trim
 - `docker exec arq-postgres psql -U todasaude -d todasaude` em 9 dez 2026: `schema_migracao` tem `001_cadastro_acesso.sql` e `001_profissional.sql`. `profissional` tem 1 linha, `conselho = CRM`, `cbo = 225130`, `papel = medicina`, e as 10 colunas atuais. A constraint medida é `profissional_conselho_check`. Não há container `todasaude-postgres`.
 - `cadastros/cbo-cabergs-tiss-2021.csv` não tem código `2234`. Nenhum CBO do CSV deriva `CRF`. `223810` continua `CRFa` em `services/api/src/profissionais/cbo.ts` linhas 12 e 6–15 na cópia da `main` (`git show origin/main:services/api/src/profissionais/cbo.ts`).
 - Em 13 dez 2026, `apps/gestao/app/page.tsx` linha 6 é `<h1>Gestão</h1>` e a linha 7 é a frase "Painel, mapa e campanha. Nenhuma rota recebe identificador de cidadão." `apps/gestao/app/layout.tsx` linha 2 é `title: "Toda Saúde — Gestão"`. `apps/gestao/package.json` só declara o script `dev`. O card 39 não tem comentário `gm:fase`.
+- Em 13 dez 2026, `git show origin/main:services/api/src/main.ts` linha 11 chama `migrar` uma vez antes do `listen`. `migrate.ts` linhas 50–51 voltam quando o `001` já está registrado. `criar.ts` linhas 133–138 engolem a falha de `apagarUsuario` e respondem 502.
+- Em 13 dez 2026, `HEAD` `4f62c75` da `feat/39-crud-profissional`: `apps/gestao/app/layout.tsx` importa `ShellAdministracao` e exporta `metadata`, sem `"use client"`. `apps/gestao/app/cadastros/pacientes/shell-administracao.tsx` linha 1 é `"use client"`. Antes desta rodada, `tasks/2-profissionais.md` cobria os critérios 1, 2 e 3 e omitia o teste `a lista não devolve a ficha civil`.
 
 ## Technical Overview
 
@@ -84,7 +86,12 @@ A mesma ficha de `profissional` ganha identificação civil, contato, endereço 
 
 ### Migração
 
-Não editar `001_profissional.sql`. Criar `services/api/db/002_profissional_ficha.sql`. Em `services/api/src/db/migrate.ts`, se `001_profissional.sql` já está registrado, não voltar: aplicar `002_profissional_ficha.sql` se `schema_migracao` não tiver esse nome, na mesma disciplina de transação do `001` (begin, SQL, insert do nome, commit; erro dá rollback e não grava o nome). A segunda chamada de `migrar` não reexecuta nenhum dos dois. O `001` e os 83 CBOs ficam como estão.
+Não editar `001_profissional.sql`. Criar `services/api/db/002_profissional_ficha.sql`. `main.ts` chama `migrar` uma vez, na linha 11 de `origin/main`, e só então escuta. A primeira chamada grava o `002` antes de voltar, nos dois bancos:
+
+- Sem `001_profissional.sql` em `schema_migracao`: corre o bloco atual do `001` (SQL, 83 CBOs, insert do nome) e, depois do commit, aplica o `002` numa segunda transação.
+- Com o `001` já registrado e sem o `002`: não volta na linha 51. Aplica só o `002`. Não relê o CSV e não reexecuta o `001`. Tirar o `return` e deixar o fluxo cair no `create table cbo` das linhas 61–68 requebra a API.
+
+O `002` usa a mesma disciplina do `001`: begin, SQL, insert do nome, commit; erro dá rollback e não grava o nome. A segunda chamada de `migrar` não reexecuta nenhum dos dois.
 
 O SQL acrescenta colunas anuláveis, sem default:
 
@@ -115,7 +122,7 @@ Em `services/api/src/profissionais/criar.ts` e `profissionais.service.ts` (camin
 - `diferencas` inclui cada campo novo, exceto `cpf` e `cns`, e compara string com string. `cargaHoraria` compara `String(inteiro)`. Nulo no banco segue `null` em `valor_anterior`; `gravarAuditoria` já grava `null`. Não converter nulo em `""`. CPF e CNS não entram em `valor_anterior` nem em `valor_novo`.
 - A criação continua com um único insert de auditoria `acao = 'criar'` e `campo` nulo.
 - CPF e CNS repetidos são conferidos no próprio `profissional`, com os dígitos já normalizados, e respondem 409. Em `criar.ts` essa conferência fica junto da de e-mail e da de conselho, nas linhas 67–81, antes de `senhaTemporaria` e de `criarUsuario` na linha 83. Um 409 nesse ponto não cria login no Keycloak. Não consultar `paciente`.
-- Se o insert do POST ainda assim receber `23505`, desfazer a transação, apagar o login recém-criado e responder 409, não 502. `profissional_cpf_key` → `CPF já cadastrado.` `profissional_cns_key` → `CNS já cadastrado.` `profissional_conselho_uf_conselho_numero_conselho_key` → `Número de conselho já cadastrado.` Outro erro do insert continua 502 `Não foi possível criar o login.`, como hoje nas linhas 127–138 de `criar.ts`.
+- Se o insert do POST ainda assim receber `23505`, desfazer a transação, apagar o login recém-criado e responder 409, não 502. `profissional_cpf_key` → `CPF já cadastrado.` `profissional_cns_key` → `CNS já cadastrado.` `profissional_conselho_uf_conselho_numero_conselho_key` → `Número de conselho já cadastrado.` Outro erro do insert continua 502 `Não foi possível criar o login.`, como hoje nas linhas 127–138 de `criar.ts`. Se `apagarUsuario` lançar, a resposta continua 502 `Não foi possível criar o login.`: o 409 só sai depois que o login sumiu. Hoje as linhas 133–138 engolem essa falha e respondem 502.
 - No PATCH, o `catch` que hoje mapeia qualquer unique restante para `Número de conselho já cadastrado.` (linhas 180–181 de `profissionais.service.ts`) passa a usar os três nomes acima. `usuario_email_key` fica como está.
 - O corpo local `Corpo` em `criar.ts` passa a ter os campos novos. Papel e conselho enviados pelo cliente continuam descartados.
 - `cargaHoraria` no Zod é `z.number` com `invalid_type_error` e `required_error` `Carga horária inválida.`, inteiro com a mesma mensagem. Inteiro maior que 66 usa `Carga horária acima de 66 horas.` Inteiro menor que 0 usa `Carga horária inválida.`
@@ -124,7 +131,7 @@ Rotas continuam `POST /profissionais`, `GET /profissionais`, `GET /profissionais
 
 ### Administração
 
-A task 1 troca o nome visível e cria o menu. `apps/gestao/app/textos.ts` exporta `tituloHome` `"Administração"`, `fraseHome` `"Painel, mapa e campanha. Nenhuma rota recebe identificador de cidadão."` e `tituloDocumento` `"Toda Saúde — Administração"`. `page.tsx` usa os dois primeiros e não desenha o menu. `layout.tsx` usa o terceiro e é a única casca: o `div` das linhas 8–11 sai, e no lugar entra o menu de `layout.html` em volta de `{children}`. O papel do token continua `gestao`. A pasta `apps/gestao` não é renomeada.
+A task 1 troca o nome visível e cria o menu. `apps/gestao/app/textos.ts` exporta `tituloHome` `"Administração"`, `fraseHome` `"Painel, mapa e campanha. Nenhuma rota recebe identificador de cidadão."` e `tituloDocumento` `"Toda Saúde — Administração"`. `page.tsx` usa os dois primeiros e não desenha o menu. `layout.tsx` usa o terceiro, importa `globals.css` e continua Server Component: exporta `metadata` e não ganha `"use client"`. O menu mora em `apps/gestao/app/cadastros/pacientes/shell-administracao.tsx` (`ShellAdministracao`, `"use client"` na linha 1), importado pelo layout em volta de `{children}`. Medido em 13 dez 2026 no `HEAD` `4f62c75`. A task 2 não move esse arquivo e não desenha outra sanfona. O papel do token continua `gestao`. A pasta `apps/gestao` não é renomeada.
 
 O menu é o de `layout.html`, uma instância só, no layout. Home abre a página da home. Profissional, Pacientes, Campanhas, Protocolos e Unidades são sanfonas; abrir uma fecha as outras. O grupo cuja rota casa com o caminho atual começa aberto. Profissional > Lista e Novo apontam para `/cadastros/profissionais` e `/cadastros/profissionais/novo`, que a task 2 passa a desenhar como os prints, só o miolo. Lista e Novo dos outros quatro mostram o texto de espera que já está em `layout.html`, sem campo e sem gravação. Não há tela de ficha antiga.
 
@@ -145,19 +152,20 @@ Eddie aprovou `planning/39-crud-profissional/layout.html` e, no mesmo dia, pediu
 - Identificação começa no CPF e não tem nome da mãe. Contato e endereço começa no e-mail e termina na UF, sem RQE. Vínculo começa no CNES e termina na carga horária, sem papel e sem conselho.
 - Situação, só na edição, fica só leitura, com fundo `#f1f5f9` e a mesma borda do campo. Salvar e Novo profissional são `.btn.primary`: teal `#0f766e`, texto branco, altura mínima 44px, padding `10px 16px`, raio 10px, peso 700. O botão `Nova senha temporária` usa `.btn.primary`. `.btn.ghost` fica no CSS (fundo branco, borda `#e2e8f0`) e esta tela não usa. O erro é 14px, cor `#9f1239`. Na lista, a situação que já existe vira selo: convite pendente no azul `#0369a1` sobre `#e0f2fe`, ativo no verde `#047857` sobre `#d1fae5`.
 
-`apps/gestao/app/layout.tsx` deixa o estilo inline e passa a importar `apps/gestao/app/globals.css` com essas classes. Não copiar a tela do paciente.
+`apps/gestao/app/layout.tsx` deixa o estilo inline e passa a importar `apps/gestao/app/globals.css` com essas classes. Não copiar a tela do paciente. Não colocar `"use client"` nesse arquivo.
 
 ## File Change Summary
 
 - `services/api/db/002_profissional_ficha.sql` — cria as colunas, os checks, as unicidades e troca o check do conselho.
-- `services/api/src/db/migrate.ts` — aplica o `002` uma vez, mesmo quando o `001` já está registrado.
+- `services/api/src/db/migrate.ts` — a primeira chamada grava o `002`: junto com o `001` no banco vazio, e sozinho quando o `001` já está registrado.
 - `packages/contracts/src/profissional.ts` — valida o corpo novo.
 - `packages/api-client/src/profissionais.ts` — tipos da ficha, do resumo da lista e do corpo.
 - `services/api/src/profissionais/cbo.ts` — o tipo `conselho` inclui `CRF`. Nenhuma função nova de derivação.
 - `services/api/src/profissionais/criar.ts` — insert e resposta de criação com a ficha nova; 409 de CPF e CNS antes de `criarUsuario` e também no `23505`, no lugar do 502.
 - `services/api/src/profissionais/profissionais.service.ts` — seleção da lista sem a ficha civil; seleção do GET por id com `to_char` da data; update, diferenças sem CPF e sem CNS, e o `23505` do PATCH separado por constraint.
 - `apps/gestao/app/globals.css` — tipografia, campo e botão de `documentos/prototipo/site-publico.html#login`: Inter, rótulo de 16px, controle de 44px, `.btn.primary` e `.btn.ghost`.
-- `apps/gestao/app/layout.tsx` — importa `globals.css`, tira o estilo inline do body, troca o `div` de 640px pela casca do menu, e o `title` passa a `Toda Saúde — Administração`.
+- `apps/gestao/app/layout.tsx` — importa `globals.css` e `ShellAdministracao`, tira o estilo inline do body, e o `title` passa a `Toda Saúde — Administração`. Continua sem `"use client"`.
+- `apps/gestao/app/cadastros/pacientes/shell-administracao.tsx` — a sanfona, já criada na task 1. A task 2 não move o arquivo.
 - `apps/gestao/app/page.tsx` — o `h1` passa a Administração. A frase do painel permanece. Esta página não desenha o menu.
 - `apps/gestao/app/textos.ts` — título da home, frase do painel e título do documento.
 - `apps/gestao/test/administracao.test.ts` — prova esses três textos.
@@ -171,7 +179,7 @@ Aditiva. Não reescreve `001` e não apaga a linha já gravada. Colunas anuláve
 
 ## Rollback
 
-Parar a API. Apagar a linha `002_profissional_ficha.sql` de `schema_migracao`. Dropar as colunas novas e recriar `profissional_conselho_check` sem `CRF`, com `CRFa`. Não dropar `profissional`, `cbo`, `usuario` nem `001_profissional.sql`. Fichas editadas perdem os campos novos. CPF e CNS não estão na auditoria, então não há valor de documento para apagar lá. Não há dado de faturamento.
+Parar a API. Voltar o código para `origin/main` `cbdc573`, que só conhece o `001`. Apagar a linha `002_profissional_ficha.sql` de `schema_migracao`. Dropar as colunas novas e recriar `profissional_conselho_check` sem `CRF`, com `CRFa`. Não subir de novo o binário desta feature: o boot chama `migrar` e reaplicaria o `002`. Não dropar `profissional`, `cbo`, `usuario` nem `001_profissional.sql`. Fichas editadas perdem os campos novos. CPF e CNS não estão na auditoria, então não há valor de documento para apagar lá. Não há dado de faturamento.
 
 ## Verificação pós-deploy
 
@@ -189,7 +197,7 @@ As cinco colunas existem, o check cita `CRF` e `CRFa`, a contagem da versão é 
 
 ## Plano de testes
 
-Arquivo `services/api/test/profissionais.test.ts` da `main`. `fichaValida`, linhas 23–32, ganha a ficha válida do critério 1. Com isso seguem verdes `recusa nome vazio e CBO que não tem seis dígitos` e `descarta papel enviado pelo cliente` (linha 90). Os testes que criam ou editam (`cria o profissional com senha temporária e recusa duplicata`, `abre, edita, troca a senha e conclui o primeiro acesso`) usam essa ficha e afirmam os campos novos na resposta. `semeia 83 CBOs e a segunda migração não duplica` continua verde e, na segunda chamada, também não duplica `002_profissional_ficha.sql`.
+Arquivo `services/api/test/profissionais.test.ts` da `main`. `fichaValida`, linhas 23–32, ganha a ficha válida do critério 1. Com isso seguem verdes `recusa nome vazio e CBO que não tem seis dígitos` e `descarta papel enviado pelo cliente` (linha 90). Os testes que criam ou editam (`cria o profissional com senha temporária e recusa duplicata`, `abre, edita, troca a senha e conclui o primeiro acesso`) usam essa ficha e afirmam os campos novos na resposta. `semeia 83 CBOs e a segunda migração não duplica` continua verde. Depois da primeira chamada, `schema_migracao` tem uma linha `002_profissional_ficha.sql`; a segunda chamada não duplica essa linha nem o `001`. O caso `a lista não devolve a ficha civil` entra no mesmo comando e cobre o critério 4. A task 2 não deixa esse caso nem o critério 4 fora do gate.
 
 - `grava a ficha civil, o endereço e o vínculo` — critério 1. A resposta não tem `nomeMae` nem `rqe`. CBO `225130` grava `medicina` e `CRM`. GET por id não traz `senhaTemporaria`. `nascimento` volta `AAAA-MM-DD`, não um instante ISO. CNES `""` volta `null`. PATCH devolve a carga alterada e não grava auditoria de nascimento se a data não mudou. Trocar o CPF não grava `valor_anterior` nem `valor_novo` de `cpf`.
 - `a lista não devolve a ficha civil` — critério 4. O GET da coleção, com dois profissionais, não contém as chaves civis do critério 4. O GET por id do mesmo registro contém `cpf`.
@@ -213,6 +221,12 @@ Arquivo `services/api/test/profissionais.test.ts` da `main`. `fichaValida`, linh
 - O painel de 13 dez 2026 pediu a lista sem documento. A coleção deixa de reutilizar a ficha. O GET por id continua completo. Descartado: mascarar CPF na lista e ainda assim enviá-lo no JSON.
 - A senha temporária não ganha tela nova. A revelação de `novo/page.tsx` e o botão de `[id]/page.tsx` ficam, porque o POST continua devolvendo `senhaTemporaria` e sem eles o convite nasce sem quem leia a senha. Descartado: apagar as duas superfícies que a #13 já tem.
 - O menu mora no `layout.tsx`. Uma casca só continua aberta na troca de rota. Descartado: desenhar o menu em `page.tsx` e deixar lista, novo e edição sem barra.
+- Em 13 dez 2026 a sanfona fica no cliente `ShellAdministracao`, importado pelo layout que exporta `metadata`. Descartado: `"use client"` no `layout.tsx`, que derruba o build do Next 15, e mover o arquivo que a task 1 já gravou em `cadastros/pacientes/`.
+- A primeira chamada de `migrar` grava o `002` no banco vazio e no banco que já tem o `001`. Descartado: só tratar o `return` da linha 51 e deixar o banco novo sem o `002` até o segundo boot.
+- O rollback volta o código para `cbdc573` antes de apagar a linha do `002`. Descartado: apagar a linha e subir de novo esta feature, que reaplica o SQL.
+- O dia de São Paulo sai de `Intl.DateTimeFormat` com `formatToParts`. Descartado: `TZ` na imagem e biblioteca nova.
+- `apagarUsuario` que falha no `23505` continua 502. Descartado: responder 409 com o login ainda no Keycloak.
+- O critério 4 e o teste `a lista não devolve a ficha civil` entram no gate da task 2. Descartado: deixar a task cobrir só os critérios 1 a 3.
 - CPF e CNS são conferidos antes de `criarUsuario`. Descartado: conferir só depois do login no Keycloak e apagar o usuário no 409.
 - CPF e CNS não entram na auditoria. Os outros campos novos entram. Descartado: gravar o documento em `valor_novo` e apagar a trilha no rollback.
 
@@ -229,4 +243,12 @@ Painel em 13 dez 2026, executor `cursor-task` (substituto; Claude CLI indisponí
 | produto | cursor-task | Aprovar com ajustes | pm-1 aplicado no texto dos critérios e no card: nome da mãe e RQE continuam de fora, como a tela de 13 dez já decidiu. pm-2 não aplicado: `CRF` permanece só no check, porque nenhum CBO do CSV deriva farmácia. pm-3 aplicado no critério 4, na parte da tela. pm-4 não aplicado: continuam duas tasks, corte já pedido. |
 | arquiteto | cursor-task | Aprovar com ajustes | arq-1 aplicado: revelação única e botão de nova senha permanecem. arq-2 aplicado: a casca sai de `page.tsx` e fica em `layout.tsx`. arq-3 aplicado: CPF e CNS são checados antes de `criarUsuario`. arq-4 aplicado junto com seg-1. arq-5 não aplicado: a auditoria depois do commit já é o desenho da #13; este card não muda a transação dela. |
 | segurança | cursor-task | Aprovar com ajustes | seg-1 aplicado: a lista devolve o resumo do critério 4. seg-2 aplicado: CPF e CNS não entram na auditoria. seg-3 não aplicado: o check SQL continua sendo só dígitos; o verificador do CPF fica no Zod, como a tabela de 400 já diz. seg-4 não aplicado: o smoke da carga 67 precisa do resto da ficha válido para chegar nessa mensagem, e o 400 não grava. |
+
+Segunda rodada em 13 dez 2026, executor `cursor-task` (substituto; Claude CLI indisponível). Spec sensível: dado e migration. Nenhum achado de alta de produto ou segurança ficou contestado.
+
+| Papel | Executor | Veredito | Para onde foi o achado |
+| --- | --- | --- | --- |
+| produto | cursor-task | Aprovar com ajustes | pm-1 não aplicado: `CRF` continua só no check; o CSV não deriva farmácia. pm-2 não aplicado: o critério 4 já descreve a tela, e o contrato visual segue os prints, sem teste de browser. pm-3 não aplicado: «devolve» é a resposta da API; a tela aprovada não mostra papel nem conselho. pm-4 não aplicado: os quatro grupos de espera estão no layout aprovado e não ganham ficha. |
+| arquiteto | cursor-task | Refazer | arq-1 aplicado: a primeira chamada de `migrar` grava o `002` no banco vazio e no banco que já tem o `001`. arq-2 aplicado: o rollback volta o código para `cbdc573` e não sobe esta feature de novo. arq-3 aplicado: a sanfona fica em `ShellAdministracao`; `layout.tsx` não ganha `"use client"`. arq-4 aplicado: `apagarUsuario` que falha continua 502. arq-5 aplicado: o dia de São Paulo sai de `Intl.DateTimeFormat`. arq-6 não aplicado: a auditoria depois do commit continua o desenho da #13. |
+| segurança | cursor-task | Aprovar com ajustes | seg-1 aplicado: a task 2 passa a cobrir o critério 4 e o teste `a lista não devolve a ficha civil`. seg-2 não aplicado: CPF e CNS ficam fora da auditoria; os outros campos novos continuam nela, como a rodada anterior já fechou. |
 
