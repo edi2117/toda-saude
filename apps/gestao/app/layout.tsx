@@ -1,15 +1,16 @@
-export const metadata = {
-  title: "Toda Saúde — Gestão",
-};
+import { Inter } from "next/font/google";
+import "./globals.css";
+
+const inter = Inter({
+  subsets: ["latin"],
+  weight: ["400", "600", "700"],
+  variable: "--font-inter",
+});
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-BR">
-      <body style={{ fontFamily: "sans-serif", margin: 0, minHeight: "100vh", background: "#f8fafc", color: "#0f172a" }}>
-        <div style={{ margin: 24, maxWidth: 640 }}>
-        {children}
-        </div>
-      </body>
+    <html lang="pt-BR" className={inter.variable}>
+      <body>{children}</body>
     </html>
   );
 }

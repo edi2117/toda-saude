@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `apps/gestao/app/layout.tsx`, `apps/gestao/app/globals.css`, `apps/gestao/app/cadastros/layout.tsx`, `apps/gestao/app/(publico)/layout.tsx`, `apps/gestao/app/(publico)/casca.tsx`, `apps/gestao/app/(publico)/textos.ts`, `apps/gestao/test/site-publico.test.ts`
@@ -32,9 +32,9 @@ Out: the page files for home, quem somos, entrar, cadastrar and contato, `app/ad
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 
