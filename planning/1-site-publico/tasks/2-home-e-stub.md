@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 1
 Toca: `apps/gestao/app/(publico)/page.tsx`, `apps/gestao/app/(publico)/quem-somos/page.tsx`, `apps/gestao/app/administracao/page.tsx`, `apps/gestao/app/page.tsx`
@@ -32,9 +32,9 @@ Out: entrar, cadastrar, contato. The H1 `Administração` and `ShellAdministraca
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 
