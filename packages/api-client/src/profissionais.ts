@@ -1,6 +1,6 @@
 import { urlDaApi } from "./index";
 
-export type FichaProfissional = {
+export type ResumoProfissional = {
   id: string;
   nome: string;
   email: string;
@@ -15,6 +15,30 @@ export type FichaProfissional = {
   situacao: string;
 };
 
+export type FichaProfissional = ResumoProfissional & {
+  cpf: string | null;
+  cns: string | null;
+  nascimento: string | null;
+  sexo: string | null;
+  cor: string | null;
+  etnia: string | null;
+  naturalidade: string | null;
+  nacionalidade: string | null;
+  escolaridade: string | null;
+  telefone: string | null;
+  cep: string | null;
+  logradouro: string | null;
+  numero: string | null;
+  complemento: string | null;
+  bairro: string | null;
+  municipio: string | null;
+  uf: string | null;
+  cnes: string | null;
+  cnpj: string | null;
+  tipoVinculo: string | null;
+  cargaHoraria: number | null;
+};
+
 export type CorpoProfissional = {
   nome: string;
   email: string;
@@ -24,6 +48,27 @@ export type CorpoProfissional = {
   unidade: string;
   equipe: string;
   microarea: string;
+  cpf: string;
+  cns: string;
+  nascimento: string;
+  sexo: string;
+  cor: string;
+  etnia: string;
+  naturalidade: string;
+  nacionalidade: string;
+  escolaridade: string;
+  telefone: string;
+  cep: string;
+  logradouro: string;
+  numero: string;
+  complemento: string;
+  bairro: string;
+  municipio: string;
+  uf: string;
+  cnes: string;
+  cnpj: string;
+  tipoVinculo: string;
+  cargaHoraria: number | string;
 };
 
 export type CboItem = { codigo: string; descricao: string };
@@ -65,7 +110,7 @@ async function pedir<T>(
 }
 
 export function listarProfissionais(base: string, token: string) {
-  return pedir<FichaProfissional[]>(base, "/profissionais", token);
+  return pedir<ResumoProfissional[]>(base, "/profissionais", token);
 }
 
 export function obterProfissional(base: string, token: string, id: string) {

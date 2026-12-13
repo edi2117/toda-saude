@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { criarProfissional, listarCbos, obterCbo, type CboItem, type CorpoProfissional } from "@todasaude/api-client";
+import { criarProfissional, listarCbos, type CboItem, type CorpoProfissional } from "@todasaude/api-client";
 import { esquecerToken } from "../sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "../acesso";
 import { corpoVazio, FormularioProfissional } from "../formulario";
@@ -12,8 +12,6 @@ export default function NovoProfissional() {
   const { sessao } = useSessao();
   const [valor, setValor] = useState<CorpoProfissional>(corpoVazio);
   const [cbos, setCbos] = useState<CboItem[]>([]);
-  const [papel, setPapel] = useState("");
-  const [conselho, setConselho] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
   const [senha, setSenha] = useState<string | null>(null);
@@ -43,34 +41,6 @@ export default function NovoProfissional() {
       ativo = false;
     };
   }, [sessao]);
-
-  useEffect(() => {
-    if (sessao.estado !== "token" || !valor.cbo) {
-      setPapel("");
-      setConselho("");
-      return;
-    }
-    let ativo = true;
-    void obterCbo(urlDaApiPublica(), sessao.token, valor.cbo).then((resposta) => {
-      if (!ativo) return;
-      if (!resposta.ok) {
-        setPapel("");
-        setConselho("");
-        if (resposta.status === 401) {
-          esquecerToken();
-          setErro("Sessão inválida.");
-        }
-        else if (resposta.status === 403) setNegado(true);
-        else setErro(resposta.mensagem);
-        return;
-      }
-      setPapel(resposta.corpo.papel);
-      setConselho(resposta.corpo.conselho);
-    });
-    return () => {
-      ativo = false;
-    };
-  }, [sessao, valor.cbo]);
 
   async function salvar() {
     if (sessao.estado !== "token") return;
@@ -125,8 +95,6 @@ export default function NovoProfissional() {
       <FormularioProfissional
         valor={valor}
         cbos={cbos}
-        papel={papel}
-        conselho={conselho}
         erro={erro}
         aoMudar={setValor}
         aoSalvar={() => void salvar()}

@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 1
 Toca: `services/api/db/002_profissional_ficha.sql`, `services/api/src/db/migrate.ts`, `packages/contracts/src/profissional.ts`, `packages/api-client/src/profissionais.ts`, `services/api/src/profissionais/cbo.ts`, `services/api/src/profissionais/criar.ts`, `services/api/src/profissionais/profissionais.service.ts`, `services/api/test/profissionais.test.ts`, `apps/gestao/app/cadastros/profissionais/formulario.tsx`, `apps/gestao/app/cadastros/profissionais/page.tsx`, `apps/gestao/app/cadastros/profissionais/novo/page.tsx`, `apps/gestao/app/cadastros/profissionais/[id]/page.tsx`
@@ -19,7 +19,7 @@ This is task 2 of 2. Task 1 is already in the codebase (admin shell, menu, `glob
 
 ## Scope
 
-Spec sections: `## Requisitos & critérios de aceite` (all three), `### Migração`, `### Contrato e API`, `### Tela`, profissional screens in `### Layout aprovado em 13 dez 2026`, and `## Plano de testes` except `a home se chama Administração`.
+Spec sections: `## Requisitos & critérios de aceite` (all four), `### Migração`, `### Contrato e API`, `### Tela`, profissional screens in `### Layout aprovado em 13 dez 2026`, and `## Plano de testes` except `a home se chama Administração`.
 
 In: additive migration `002_profissional_ficha.sql` and bootstrap; contract/client types, with `ResumoProfissional` on the collection and `FichaProfissional` on get/post/patch; create/get/patch of the full ficha; CPF/CNS 409 before `criarUsuario` and on `23505`; no CPF or CNS values in auditoria; `CRF` on council check/type; gestão lista/novo/editar for profissional matching the prints (no nome da mãe, no RQE, no papel/conselho fields on the form); keep the existing one-time `senhaTemporaria` reveal and the `Nova senha temporária` button; `cargaHoraria` state outside `texto`; `setValor` copying the new ficha.
 
@@ -30,9 +30,9 @@ Note: `## Execution` puts API and profissional UI in this single task (Eddie's c
 ## Verification
 
 - Command that must pass: `node --experimental-strip-types --test services/api/test/profissionais.test.ts`
-- Keep earlier cases green. Add the cases from `## Plano de testes`: `grava a ficha civil, o endereço e o vínculo`; `recusa cada mensagem da tabela de 400`; `CPF e CNS repetidos respondem 409`; `ficha sem os campos novos abre com nulo e aceita a ficha nova`; `check do conselho aceita CRF e recusa sigla fora da lista`.
+- Keep earlier cases green. Add the cases from `## Plano de testes`: `grava a ficha civil, o endereço e o vínculo`; `a lista não devolve a ficha civil`; `recusa cada mensagem da tabela de 400`; `CPF e CNS repetidos respondem 409`; `ficha sem os campos novos abre com nulo e aceita a ficha nova`; `check do conselho aceita CRF e recusa sigla fora da lista`. The first `migrar` in `semeia 83 CBOs e a segunda migração não duplica` leaves one row `002_profissional_ficha.sql`.
 - No browser test for the three screens; visual contract is `prints/profissional-lista.png`, `profissional-novo.png`, `profissional-editar.png`.
-- Acceptance criteria covered: criteria 1, 2 and 3.
+- Acceptance criteria covered: criteria 1, 2, 3 and 4.
 
 ## Completion Checklist
 

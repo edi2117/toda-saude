@@ -2,14 +2,30 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { listarProfissionais, type FichaProfissional } from "@todasaude/api-client";
+import { listarProfissionais, type ResumoProfissional } from "@todasaude/api-client";
 import { esquecerToken } from "./sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "./acesso";
 import { rotuloSituacao } from "./formulario";
 
+function seloSituacao(situacao: string) {
+  const cores =
+    situacao === "convite_pendente"
+      ? { color: "#0369a1", background: "#e0f2fe" }
+      : situacao === "ativo"
+        ? { color: "#047857", background: "#d1fae5" }
+        : { color: "#334155", background: "#f1f5f9" };
+  return {
+    ...cores,
+    display: "inline-block",
+    padding: "2px 8px",
+    borderRadius: 999,
+    fontWeight: 700,
+  };
+}
+
 export default function PaginaProfissionais() {
   const { sessao } = useSessao();
-  const [fichas, setFichas] = useState<FichaProfissional[] | null>(null);
+  const [fichas, setFichas] = useState<ResumoProfissional[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
 
@@ -46,7 +62,7 @@ export default function PaginaProfissionais() {
     <main>
       <h1>Profissionais</h1>
       <p>
-        <Link href="/cadastros/profissionais/novo">Novo profissional</Link>
+        <Link className="btn primary" href="/cadastros/profissionais/novo">Novo profissional</Link>
       </p>
       {erro ? <p>{erro}</p> : null}
       <table>
@@ -72,7 +88,9 @@ export default function PaginaProfissionais() {
               <td>{ficha.papel}</td>
               <td>{ficha.conselho}</td>
               <td>{ficha.unidade}</td>
-              <td>{rotuloSituacao(ficha.situacao)}</td>
+              <td>
+                <span style={seloSituacao(ficha.situacao)}>{rotuloSituacao(ficha.situacao)}</span>
+              </td>
             </tr>
           ))}
         </tbody>
