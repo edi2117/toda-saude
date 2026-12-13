@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 1
 Toca: `apps/gestao/app/(publico)/cadastrar/page.tsx`, `apps/gestao/app/(publico)/cadastrar/formulario.tsx`, `apps/gestao/app/(publico)/contato/page.tsx`, `apps/gestao/app/(publico)/contato/formulario.tsx`
@@ -30,9 +30,9 @@ Out: home, quem somos, entrar, the merge list (`ShellAdministracao` is not on `o
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 
