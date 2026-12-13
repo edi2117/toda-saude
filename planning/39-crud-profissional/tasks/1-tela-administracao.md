@@ -1,7 +1,7 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
-Toca: `apps/gestao/app/textos.ts`, `apps/gestao/app/page.tsx`, `apps/gestao/app/layout.tsx`, `apps/gestao/app/globals.css`, `apps/gestao/test/administracao.test.ts`, `apps/gestao/app/cadastros/pacientes/`, `apps/gestao/app/cadastros/campanhas/`, `apps/gestao/app/cadastros/protocolos/`, `apps/gestao/app/cadastros/unidades/`
+Toca: `apps/gestao/app/textos.ts`, `apps/gestao/app/page.tsx`, `apps/gestao/app/layout.tsx`, `apps/gestao/app/globals.css`, `apps/gestao/test/administracao.test.ts`, `apps/gestao/tsconfig.json`, `apps/gestao/app/cadastros/pacientes/`, `apps/gestao/app/cadastros/campanhas/`, `apps/gestao/app/cadastros/protocolos/`, `apps/gestao/app/cadastros/unidades/`
 Camada: front
 
 # Task 1: Tela de administração
