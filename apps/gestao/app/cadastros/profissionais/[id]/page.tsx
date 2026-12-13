@@ -134,31 +134,35 @@ export default function EditarProfissional() {
   }
 
   return (
-    <main>
-      <h1>{valor.nome}</h1>
-      {senha ? (
-        <>
-          <p>{senha}</p>
-          <p>Esta senha não aparece de novo.</p>
-          <p>http://localhost:3012/entrar</p>
-        </>
-      ) : null}
-      <FormularioProfissional
-        valor={valor}
-        cbos={cbos}
-        situacao={situacao}
-        erro={erro}
-        aoMudar={setValor}
-        aoSalvar={() => void salvar()}
-        textoSalvar="Salvar"
-      />
-      {situacao === "convite_pendente" ? (
-        <p>
-          <button className="btn primary" type="button" onClick={() => void novaSenha()}>
-            Nova senha temporária
-          </button>
-        </p>
-      ) : null}
-    </main>
+    <>
+      <div className="person">
+        <h1>{valor.nome}</h1>
+      </div>
+      <div className="panel">
+        {senha ? (
+          <>
+            <p>{senha}</p>
+            <p>Esta senha não aparece de novo.</p>
+            <p>http://localhost:3012/entrar</p>
+          </>
+        ) : null}
+        <FormularioProfissional
+          valor={valor}
+          cbos={cbos}
+          situacao={situacao}
+          erro={erro}
+          aoMudar={setValor}
+          aoSalvar={() => void salvar()}
+          textoSalvar="Salvar"
+        />
+        {situacao === "convite_pendente" ? (
+          <p>
+            <button className="btn primary" type="button" onClick={() => void novaSenha()}>
+              Nova senha temporária
+            </button>
+          </p>
+        ) : null}
+      </div>
+    </>
   );
 }

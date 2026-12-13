@@ -90,16 +90,20 @@ export default function NovoProfissional() {
   if (sessao.estado !== "token") return <p>Consultando a API…</p>;
 
   return (
-    <main>
-      <h1>Novo profissional</h1>
-      <FormularioProfissional
-        valor={valor}
-        cbos={cbos}
-        erro={erro}
-        aoMudar={setValor}
-        aoSalvar={() => void salvar()}
-        textoSalvar="Salvar"
-      />
-    </main>
+    <>
+      <div className="person">
+        <h1>Novo profissional</h1>
+      </div>
+      <div className="panel">
+        <FormularioProfissional
+          valor={valor}
+          cbos={cbos}
+          erro={erro}
+          aoMudar={setValor}
+          aoSalvar={() => void salvar()}
+          textoSalvar="Salvar"
+        />
+      </div>
+    </>
   );
 }

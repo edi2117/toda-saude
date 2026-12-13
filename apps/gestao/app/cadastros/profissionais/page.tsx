@@ -59,42 +59,44 @@ export default function PaginaProfissionais() {
   }
 
   return (
-    <main>
-      <h1>Profissionais</h1>
-      <p>
+    <>
+      <div className="person">
+        <h1>Profissionais</h1>
         <Link className="btn primary" href="/cadastros/profissionais/novo">Novo profissional</Link>
-      </p>
-      {erro ? <p>{erro}</p> : null}
-      <table>
-        <thead>
-          <tr>
-            <th>Nome</th>
-            <th>E-mail</th>
-            <th>CBO</th>
-            <th>Papel</th>
-            <th>Conselho</th>
-            <th>Unidade</th>
-            <th>Situação</th>
-          </tr>
-        </thead>
-        <tbody>
-          {fichas.map((ficha) => (
-            <tr key={ficha.id}>
-              <td>
-                <Link href={`/cadastros/profissionais/${ficha.id}`}>{ficha.nome}</Link>
-              </td>
-              <td>{ficha.email}</td>
-              <td>{ficha.cbo}</td>
-              <td>{ficha.papel}</td>
-              <td>{ficha.conselho}</td>
-              <td>{ficha.unidade}</td>
-              <td>
-                <span style={seloSituacao(ficha.situacao)}>{rotuloSituacao(ficha.situacao)}</span>
-              </td>
+      </div>
+      <div className="panel">
+        {erro ? <p>{erro}</p> : null}
+        <table>
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>E-mail</th>
+              <th>CBO</th>
+              <th>Papel</th>
+              <th>Conselho</th>
+              <th>Unidade</th>
+              <th>Situação</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </main>
+          </thead>
+          <tbody>
+            {fichas.map((ficha) => (
+              <tr key={ficha.id}>
+                <td>
+                  <Link href={`/cadastros/profissionais/${ficha.id}`}>{ficha.nome}</Link>
+                </td>
+                <td>{ficha.email}</td>
+                <td>{ficha.cbo}</td>
+                <td>{ficha.papel}</td>
+                <td>{ficha.conselho}</td>
+                <td>{ficha.unidade}</td>
+                <td>
+                  <span style={seloSituacao(ficha.situacao)}>{rotuloSituacao(ficha.situacao)}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
