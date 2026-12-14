@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -29,7 +30,34 @@ const fichaValida = {
   unidade: "UBS Centro",
   equipe: "Equipe 1",
   microarea: "01",
+  cpf: "52998224725",
+  cns: "123456789012345",
+  nascimento: "1990-01-15",
+  sexo: "feminino",
+  cor: "branca",
+  etnia: "",
+  naturalidade: "Porto Alegre",
+  nacionalidade: "Brasil",
+  escolaridade: "superior_completo",
+  telefone: "51999999999",
+  cep: "90000000",
+  logradouro: "Rua A",
+  numero: "10",
+  complemento: "",
+  bairro: "Centro",
+  municipio: "Porto Alegre",
+  uf: "RS",
+  cnes: "1234567",
+  cnpj: "",
+  tipoVinculo: "clt",
+  cargaHoraria: 40,
 };
+
+const CHAVES_CIVIS = [
+  "cpf", "cns", "nascimento", "sexo", "cor", "etnia", "naturalidade", "nacionalidade",
+  "escolaridade", "telefone", "cep", "logradouro", "numero", "complemento", "bairro",
+  "municipio", "uf", "cnes", "cnpj", "tipoVinculo", "cargaHoraria",
+] as const;
 
 function urlDoTeste(): string {
   const bruta =
@@ -42,6 +70,10 @@ test("semeia 83 CBOs e a segunda migração não duplica", async () => {
   const pool = criarPool(urlDoTeste());
   try {
     await migrar(pool);
+    const fichaAntes = await pool.query(
+      "select count(*)::int as n from schema_migracao where nome = '002_profissional_ficha.sql'",
+    );
+    assert.equal(Number(fichaAntes.rows[0].n), 1);
     await migrar(pool);
     const contagem = await pool.query("select count(*)::int as n from cbo");
     assert.equal(Number(contagem.rows[0].n), 83);
@@ -49,6 +81,10 @@ test("semeia 83 CBOs e a segunda migração não duplica", async () => {
       "select count(*)::int as n from schema_migracao where nome = '001_profissional.sql'",
     );
     assert.equal(Number(versoes.rows[0].n), 1);
+    const fichaDepois = await pool.query(
+      "select count(*)::int as n from schema_migracao where nome = '002_profissional_ficha.sql'",
+    );
+    assert.equal(Number(fichaDepois.rows[0].n), 1);
     const criadoEm = await pool.query(
       "select count(*)::int as n from information_schema.columns where table_name = 'usuario' and column_name = 'criado_em'",
     );
@@ -250,14 +286,11 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
   const deps = { pool, portas };
   const base = await escutarCriacao(deps, esquema);
   const ficha = {
-    nome: "Ana Souza",
+    ...fichaValida,
     email: "Ana.Cria@exemplo.com",
-    cbo: "225130",
     numeroConselho: " 12345",
-    ufConselho: "RS",
-    unidade: "UBS Centro",
-    equipe: "Equipe 1",
-    microarea: "01",
+    cpf: "11144477735",
+    cns: "100000000000002",
   };
   try {
     const pedido = pedidoDeCriacao({
@@ -282,8 +315,12 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
       papel: string;
       conselho: string;
       id: string;
+      cpf: string;
+      cargaHoraria: number;
     };
     assert.equal(corpo.situacao, "convite_pendente");
+    assert.equal(corpo.cpf, "11144477735");
+    assert.equal(corpo.cargaHoraria, 40);
     assert.equal(corpo.email, "ana.cria@exemplo.com");
     assert.equal(corpo.papel, "medicina");
     assert.equal(corpo.conselho, "CRM");
@@ -339,6 +376,8 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
       ...ficha,
       email: "falha.cria@exemplo.com",
       numeroConselho: "777",
+      cpf: "10000000957",
+      cns: "100000000000013",
     });
     assert.equal(falha.status, 502);
     assert.deepEqual(falha.corpo, { mensagem: "Não foi possível criar o login." });
@@ -364,6 +403,8 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
       ...ficha,
       email: "banco.cria@exemplo.com",
       numeroConselho: "888",
+      cpf: "10000001090",
+      cns: "100000000000014",
     });
     deps.pool = pool;
     assert.equal(queda.status, 502);
@@ -510,14 +551,11 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
   const deps = { pool, portas };
   const base = await escutarFicha(deps, esquema);
   const ana = {
-    nome: "Ana Souza",
+    ...fichaValida,
     email: "Ana.Ficha@ficha.exemplo.com",
-    cbo: "225130",
     numeroConselho: "55101",
-    ufConselho: "RS",
-    unidade: "UBS Centro",
-    equipe: "Equipe 1",
-    microarea: "01",
+    cpf: "39053344705",
+    cns: "100000000000003",
   };
   try {
     const criada = await enviar(base, "/profissionais", "gestao", ana);
@@ -530,6 +568,8 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
     assert.equal(ficha.papel, "medicina");
     assert.equal(ficha.conselho, "CRM");
     assert.equal(ficha.situacao, "convite_pendente");
+    assert.equal(ficha.cpf, "39053344705");
+    assert.equal(ficha.nascimento, "1990-01-15");
     assert.equal("senhaTemporaria" in ficha, false);
 
     const bruno = await enviar(base, "/profissionais", "gestao", {
@@ -537,6 +577,8 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
       nome: "Bruno Dias",
       email: "bruno.ficha@ficha.exemplo.com",
       numeroConselho: "55102",
+      cpf: "10000000019",
+      cns: "100000000000004",
     });
     assert.equal(bruno.status, 201);
 
@@ -655,6 +697,8 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
       email: "bruno.ficha@ficha.exemplo.com",
       cbo: "223505",
       numeroConselho: "55102",
+      cpf: "10000000019",
+      cns: "100000000000004",
     });
     assert.equal(promovida.status, 200);
     assert.equal((promovida.corpo as { papel: string; conselho: string }).papel, "enfermagem");
@@ -882,4 +926,417 @@ function fechar(servidor: Server) {
   return new Promise<void>((resolve, reject) => {
     servidor.close((erro) => (erro ? reject(erro) : resolve()));
   });
+}
+
+function portasGestao(prefixo: string) {
+  const apagados: string[] = [];
+  let sequencia = 0;
+  const tokens = new Map<string, IdentidadeToken>();
+  tokens.set("gestao", {
+    sub: `${prefixo}-gestor`,
+    email: `${prefixo}@todasaude.local`,
+    name: "Gestor",
+    realmRoles: ["gestao"],
+  });
+  const portas: PortasKeycloak = {
+    async verificarToken(token) {
+      return tokens.get(token) ?? null;
+    },
+    async lerUsuario() {
+      throw new Error("admin indisponível");
+    },
+    async criarUsuario() {
+      sequencia += 1;
+      return { id: `${prefixo}-${sequencia}` };
+    },
+    async apagarUsuario(id) {
+      apagados.push(id);
+    },
+    async atualizarLogin() {},
+    async definirSenhaTemporaria() {},
+    async lerAcoesRequeridas() {
+      return [];
+    },
+  };
+  return { portas, apagados };
+}
+
+async function limparPrefixo(pool: ReturnType<typeof criarPool>, prefixo: string) {
+  await pool.query(
+    `delete from auditoria
+     where ficha_id in (
+       select p.id from profissional p
+       join usuario u on u.id = p.usuario_id
+       where u.keycloak_id like $1
+     ) or autor_id in (select id from usuario where keycloak_id like $1)`,
+    [`${prefixo}%`],
+  );
+  await pool.query(
+    `delete from profissional
+     where usuario_id in (select id from usuario where keycloak_id like $1)`,
+    [`${prefixo}%`],
+  );
+  await pool.query("delete from usuario where keycloak_id like $1", [`${prefixo}%`]);
+}
+
+test("grava a ficha civil, o endereço e o vínculo", async () => {
+  const pool = criarPool(urlDoTeste());
+  const esquema = await carregarCorpoProfissional(
+    fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
+  );
+  const { portas } = portasGestao("teste-grava");
+  await migrar(pool);
+  await limparPrefixo(pool, "teste-grava");
+  const base = await escutarFicha({ pool, portas }, esquema);
+  const corpo = {
+    ...fichaValida,
+    email: "grava.ficha@exemplo.com",
+    numeroConselho: "77001",
+    cpf: "10000000108",
+    cns: "100000000000005",
+    cnes: "",
+    cnpj: "12345678000195",
+  };
+  try {
+    const criada = await enviar(base, "/profissionais", "gestao", corpo);
+    assert.equal(criada.status, 201);
+    const resposta = criada.corpo as Record<string, unknown>;
+    assert.equal(resposta.papel, "medicina");
+    assert.equal(resposta.conselho, "CRM");
+    assert.equal(resposta.nascimento, "1990-01-15");
+    assert.equal(String(resposta.nascimento).includes("T"), false);
+    assert.equal(resposta.cnes, null);
+    assert.equal(resposta.cnpj, "12345678000195");
+    assert.equal("nomeMae" in resposta, false);
+    assert.equal("rqe" in resposta, false);
+    assert.equal("senhaTemporaria" in resposta, true);
+
+    const aberta = await pedirJson(base, "GET", `/profissionais/${resposta.id}`, "gestao");
+    assert.equal(aberta.status, 200);
+    const ficha = aberta.corpo as Record<string, unknown>;
+    assert.equal("senhaTemporaria" in ficha, false);
+    assert.equal(ficha.nascimento, "1990-01-15");
+    assert.equal(ficha.cnes, null);
+
+    const editada = await pedirJson(base, "PATCH", `/profissionais/${resposta.id}`, "gestao", {
+      ...corpo,
+      cargaHoraria: 20,
+    });
+    assert.equal(editada.status, 200);
+    assert.equal((editada.corpo as { cargaHoraria: number }).cargaHoraria, 20);
+    const nascimento = await pool.query(
+      "select id from auditoria where ficha_id = $1 and campo = 'nascimento'",
+      [resposta.id],
+    );
+    assert.equal(nascimento.rowCount, 0);
+
+    const cpfNovo = await pedirJson(base, "PATCH", `/profissionais/${resposta.id}`, "gestao", {
+      ...corpo,
+      cargaHoraria: 20,
+      cpf: "10000000280",
+    });
+    assert.equal(cpfNovo.status, 200);
+    const trilhaCpf = await pool.query(
+      "select valor_anterior, valor_novo from auditoria where ficha_id = $1 and campo = 'cpf'",
+      [resposta.id],
+    );
+    assert.equal(trilhaCpf.rowCount, 0);
+  } finally {
+    await limparPrefixo(pool, "teste-grava");
+    await fechar(base.servidor);
+    await pool.end();
+  }
+});
+
+test("a lista não devolve a ficha civil", async () => {
+  const pool = criarPool(urlDoTeste());
+  const esquema = await carregarCorpoProfissional(
+    fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
+  );
+  const { portas } = portasGestao("teste-lista");
+  await migrar(pool);
+  await limparPrefixo(pool, "teste-lista");
+  const base = await escutarFicha({ pool, portas }, esquema);
+  try {
+    const primeira = await enviar(base, "/profissionais", "gestao", {
+      ...fichaValida,
+      email: "lista.um@exemplo.com",
+      numeroConselho: "77011",
+      cpf: "10000000361",
+      cns: "100000000000006",
+    });
+    const segunda = await enviar(base, "/profissionais", "gestao", {
+      ...fichaValida,
+      nome: "Bruno Lista",
+      email: "lista.dois@exemplo.com",
+      numeroConselho: "77012",
+      cpf: "10000000442",
+      cns: "100000000000007",
+    });
+    assert.equal(primeira.status, 201);
+    assert.equal(segunda.status, 201);
+    const id = (primeira.corpo as { id: string }).id;
+    const lista = await pedirJson(base, "GET", "/profissionais", "gestao");
+    assert.equal(lista.status, 200);
+    const nossas = (lista.corpo as Record<string, unknown>[]).filter((item) =>
+      String(item.email).endsWith("@exemplo.com") && String(item.email).startsWith("lista."),
+    );
+    assert.equal(nossas.length, 2);
+    for (const item of nossas) {
+      for (const chave of CHAVES_CIVIS) assert.equal(chave in item, false, chave);
+    }
+    const aberta = await pedirJson(base, "GET", `/profissionais/${id}`, "gestao");
+    assert.equal((aberta.corpo as { cpf: string }).cpf, "10000000361");
+  } finally {
+    await limparPrefixo(pool, "teste-lista");
+    await fechar(base.servidor);
+    await pool.end();
+  }
+});
+
+test("recusa cada mensagem da tabela de 400", async () => {
+  const pool = criarPool(urlDoTeste());
+  const esquema = await carregarCorpoProfissional(
+    fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
+  );
+  const { portas } = portasGestao("teste-400");
+  await migrar(pool);
+  const base = await escutarCriacao({ pool, portas }, esquema);
+  const casos: { corpo: Record<string, unknown>; mensagem: string }[] = [
+    { corpo: { ...fichaValida, cpf: "11111111111" }, mensagem: "CPF inválido." },
+    { corpo: { ...fichaValida, cns: "123" }, mensagem: "CNS inválido." },
+    { corpo: semChave(fichaValida, "nascimento"), mensagem: "Preencha Data de nascimento." },
+    { corpo: { ...fichaValida, nascimento: "1990-02-31" }, mensagem: "Data de nascimento inválida." },
+    { corpo: { ...fichaValida, nascimento: "2999-01-01" }, mensagem: "Data de nascimento inválida." },
+    { corpo: { ...fichaValida, sexo: "outro" }, mensagem: "Sexo inválido." },
+    { corpo: { ...fichaValida, cor: "verde" }, mensagem: "Cor inválida." },
+    { corpo: { ...fichaValida, cor: "indigena", etnia: "  " }, mensagem: "Preencha Etnia." },
+    { corpo: { ...fichaValida, etnia: "Guarani" }, mensagem: "Etnia só vale para cor indígena." },
+    { corpo: { ...fichaValida, escolaridade: "nenhuma" }, mensagem: "Escolaridade inválida." },
+    { corpo: { ...fichaValida, telefone: "123" }, mensagem: "Telefone inválido." },
+    { corpo: { ...fichaValida, cep: "123" }, mensagem: "CEP inválido." },
+    { corpo: { ...fichaValida, uf: "XX" }, mensagem: "UF inválida." },
+    { corpo: { ...fichaValida, cnes: "12" }, mensagem: "CNES inválido." },
+    { corpo: { ...fichaValida, cnpj: "12" }, mensagem: "CNPJ inválido." },
+    { corpo: { ...fichaValida, cnes: "", cnpj: "" }, mensagem: "Preencha CNES ou CNPJ." },
+    { corpo: { ...fichaValida, tipoVinculo: "pj" }, mensagem: "Tipo de vínculo inválido." },
+    { corpo: semChave(fichaValida, "cargaHoraria"), mensagem: "Carga horária inválida." },
+    { corpo: { ...fichaValida, cargaHoraria: 67 }, mensagem: "Carga horária acima de 66 horas." },
+    { corpo: { ...fichaValida, naturalidade: "   " }, mensagem: "Preencha Naturalidade." },
+    { corpo: { ...fichaValida, nacionalidade: "   " }, mensagem: "Preencha Nacionalidade." },
+    { corpo: { ...fichaValida, logradouro: "   " }, mensagem: "Preencha Logradouro." },
+    { corpo: { ...fichaValida, numero: "   " }, mensagem: "Preencha Número." },
+    { corpo: { ...fichaValida, bairro: "   " }, mensagem: "Preencha Bairro." },
+    { corpo: { ...fichaValida, municipio: "   " }, mensagem: "Preencha Município." },
+  ];
+  try {
+    for (const caso of casos) {
+      const antes = await pool.query("select count(*)::int as n from profissional");
+      const resposta = await enviar(base, "/profissionais", "gestao", {
+        ...caso.corpo,
+        email: `recusa.${casos.indexOf(caso)}@exemplo.com`,
+      });
+      assert.equal(resposta.status, 400, caso.mensagem);
+      assert.deepEqual(resposta.corpo, { mensagem: caso.mensagem });
+      const depois = await pool.query("select count(*)::int as n from profissional");
+      assert.equal(Number(depois.rows[0].n), Number(antes.rows[0].n), caso.mensagem);
+    }
+  } finally {
+    await limparPrefixo(pool, "teste-400");
+    await fechar(base.servidor);
+    await pool.end();
+  }
+});
+
+test("CPF e CNS repetidos respondem 409", async () => {
+  const pool = criarPool(urlDoTeste());
+  const esquema = await carregarCorpoProfissional(
+    fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
+  );
+  const { portas, apagados } = portasGestao("teste-unico");
+  await migrar(pool);
+  await limparPrefixo(pool, "teste-unico");
+  const deps = { pool, portas };
+  const base = await escutarFicha(deps, esquema);
+  const um = {
+    ...fichaValida,
+    email: "unico.um@exemplo.com",
+    numeroConselho: "77021",
+    cpf: "10000000523",
+    cns: "100000000000008",
+  };
+  const dois = {
+    ...fichaValida,
+    nome: "Dois Unico",
+    email: "unico.dois@exemplo.com",
+    numeroConselho: "77022",
+    cpf: "10000000604",
+    cns: "100000000000009",
+  };
+  try {
+    const primeiro = await enviar(base, "/profissionais", "gestao", um);
+    const segundo = await enviar(base, "/profissionais", "gestao", dois);
+    assert.equal(primeiro.status, 201);
+    assert.equal(segundo.status, 201);
+    const cpf = await enviar(base, "/profissionais", "gestao", {
+      ...dois,
+      email: "unico.cpf@exemplo.com",
+      numeroConselho: "77023",
+      cns: "100000000000011",
+      cpf: um.cpf,
+    });
+    assert.equal(cpf.status, 409);
+    assert.deepEqual(cpf.corpo, { mensagem: "CPF já cadastrado." });
+    const cns = await enviar(base, "/profissionais", "gestao", {
+      ...dois,
+      email: "unico.cns@exemplo.com",
+      numeroConselho: "77024",
+      cpf: "10000000876",
+      cns: um.cns,
+    });
+    assert.equal(cns.status, 409);
+    assert.deepEqual(cns.corpo, { mensagem: "CNS já cadastrado." });
+
+    const idUm = (primeiro.corpo as { id: string }).id;
+    const patch = await pedirJson(base, "PATCH", `/profissionais/${idUm}`, "gestao", {
+      ...um,
+      cpf: dois.cpf,
+    });
+    assert.equal(patch.status, 409);
+    assert.deepEqual(patch.corpo, { mensagem: "CPF já cadastrado." });
+
+    const antes = apagados.length;
+    deps.pool = {
+      query: pool.query.bind(pool),
+      connect: async () => {
+        const cliente = await pool.connect();
+        return {
+          query: async (sql: string, params?: unknown[]) => {
+            if (sql.includes("insert into profissional")) {
+              const erro = new Error("unique") as Error & { code: string; constraint: string };
+              erro.code = "23505";
+              erro.constraint = "profissional_cpf_key";
+              throw erro;
+            }
+            return cliente.query(sql, params);
+          },
+          release: () => cliente.release(),
+        };
+      },
+    } as unknown as typeof pool;
+    const forcado = await enviar(base, "/profissionais", "gestao", {
+      ...fichaValida,
+      email: "unico.forcado@exemplo.com",
+      numeroConselho: "77025",
+      cpf: "52998224725",
+      cns: "100000000000012",
+    });
+    deps.pool = pool;
+    assert.equal(forcado.status, 409);
+    assert.deepEqual(forcado.corpo, { mensagem: "CPF já cadastrado." });
+    assert.equal(apagados.length, antes + 1);
+  } finally {
+    await limparPrefixo(pool, "teste-unico");
+    await fechar(base.servidor);
+    await pool.end();
+  }
+});
+
+test("ficha sem os campos novos abre com nulo e aceita a ficha nova", async () => {
+  const pool = criarPool(urlDoTeste());
+  const esquema = await carregarCorpoProfissional(
+    fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
+  );
+  const { portas } = portasGestao("teste-legado");
+  await migrar(pool);
+  await limparPrefixo(pool, "teste-legado");
+  const base = await escutarFicha({ pool, portas }, esquema);
+  const usuarioId = randomUUID();
+  const profissionalId = randomUUID();
+  const nova = {
+    ...fichaValida,
+    email: "legado.ficha@exemplo.com",
+    numeroConselho: "77031",
+    cpf: "10000000795",
+    cns: "100000000000010",
+  };
+  try {
+    await pool.query(
+      `insert into usuario (id, keycloak_id, email, nome, tipo, situacao)
+       values ($1, 'teste-legado-1', 'legado.antigo@exemplo.com', 'Legado', 'profissional', 'ativo')`,
+      [usuarioId],
+    );
+    await pool.query(
+      `insert into profissional (
+         id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea
+       ) values ($1, $2, '225130', 'medicina', 'CRM', '77030', 'RS', 'UBS Centro', 'Equipe 1', '01')`,
+      [profissionalId, usuarioId],
+    );
+    const aberta = await pedirJson(base, "GET", `/profissionais/${profissionalId}`, "gestao");
+    assert.equal(aberta.status, 200);
+    const ficha = aberta.corpo as Record<string, unknown>;
+    for (const chave of CHAVES_CIVIS) assert.equal(ficha[chave], null, chave);
+    const editada = await pedirJson(base, "PATCH", `/profissionais/${profissionalId}`, "gestao", nova);
+    assert.equal(editada.status, 200);
+    const deNovo = await pedirJson(base, "GET", `/profissionais/${profissionalId}`, "gestao");
+    const corpo = deNovo.corpo as Record<string, unknown>;
+    assert.equal(corpo.cpf, nova.cpf);
+    assert.equal(corpo.cns, nova.cns);
+    assert.equal(corpo.nascimento, nova.nascimento);
+    assert.equal(corpo.cnes, nova.cnes);
+    assert.equal(corpo.cargaHoraria, nova.cargaHoraria);
+    assert.equal(corpo.cnpj, null);
+  } finally {
+    await limparPrefixo(pool, "teste-legado");
+    await fechar(base.servidor);
+    await pool.end();
+  }
+});
+
+test("check do conselho aceita CRF e recusa sigla fora da lista", async () => {
+  const pool = criarPool(urlDoTeste());
+  await migrar(pool);
+  const cliente = await pool.connect();
+  try {
+    await cliente.query("begin");
+    const usuarioId = randomUUID();
+    const profissionalId = randomUUID();
+    await cliente.query(
+      `insert into usuario (id, keycloak_id, email, nome, tipo, situacao)
+       values ($1, 'teste-crf-1', 'crf.ficha@exemplo.com', 'CRF', 'profissional', 'ativo')`,
+      [usuarioId],
+    );
+    await cliente.query(
+      `insert into profissional (
+         id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea
+       ) values ($1, $2, '225130', 'medicina', 'CRM', '77040', 'RS', 'UBS Centro', 'Equipe 1', '01')`,
+      [profissionalId, usuarioId],
+    );
+    await cliente.query("update profissional set conselho = 'CRF' where id = $1", [profissionalId]);
+    await assert.rejects(
+      () => cliente.query("update profissional set conselho = 'FOO' where id = $1", [profissionalId]),
+    );
+    await cliente.query("rollback");
+  } catch (erro) {
+    await cliente.query("rollback");
+    throw erro;
+  } finally {
+    cliente.release();
+    await pool.end();
+  }
+  assert.equal(derivarCbo("223810")?.conselho, "CRFa");
+  const linhas = readFileSync("cadastros/cbo-cabergs-tiss-2021.csv", "utf8")
+    .split(/\r?\n/)
+    .filter((linha) => linha.trim().length > 0)
+    .slice(1);
+  for (const linha of linhas) {
+    const codigo = linha.slice(0, linha.indexOf(",")).trim();
+    assert.notEqual(derivarCbo(codigo)?.conselho, "CRF", codigo);
+  }
+});
+
+function semChave(origem: Record<string, unknown>, chave: string) {
+  const copia = { ...origem };
+  delete copia[chave];
+  return copia;
 }

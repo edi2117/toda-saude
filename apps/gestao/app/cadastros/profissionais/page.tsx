@@ -2,14 +2,30 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { listarProfissionais, type FichaProfissional } from "@todasaude/api-client";
+import { listarProfissionais, type ResumoProfissional } from "@todasaude/api-client";
 import { esquecerToken } from "./sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "./acesso";
 import { rotuloSituacao } from "./formulario";
 
+function seloSituacao(situacao: string) {
+  const cores =
+    situacao === "convite_pendente"
+      ? { color: "#0369a1", background: "#e0f2fe" }
+      : situacao === "ativo"
+        ? { color: "#047857", background: "#d1fae5" }
+        : { color: "#334155", background: "#f1f5f9" };
+  return {
+    ...cores,
+    display: "inline-block",
+    padding: "2px 8px",
+    borderRadius: 999,
+    fontWeight: 700,
+  };
+}
+
 export default function PaginaProfissionais() {
   const { sessao } = useSessao();
-  const [fichas, setFichas] = useState<FichaProfissional[] | null>(null);
+  const [fichas, setFichas] = useState<ResumoProfissional[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
 
@@ -43,40 +59,44 @@ export default function PaginaProfissionais() {
   }
 
   return (
-    <main>
-      <h1>Profissionais</h1>
-      <p>
-        <Link href="/cadastros/profissionais/novo">Novo profissional</Link>
-      </p>
-      {erro ? <p>{erro}</p> : null}
-      <table>
-        <thead>
-          <tr>
-            <th>Nome</th>
-            <th>E-mail</th>
-            <th>CBO</th>
-            <th>Papel</th>
-            <th>Conselho</th>
-            <th>Unidade</th>
-            <th>Situação</th>
-          </tr>
-        </thead>
-        <tbody>
-          {fichas.map((ficha) => (
-            <tr key={ficha.id}>
-              <td>
-                <Link href={`/cadastros/profissionais/${ficha.id}`}>{ficha.nome}</Link>
-              </td>
-              <td>{ficha.email}</td>
-              <td>{ficha.cbo}</td>
-              <td>{ficha.papel}</td>
-              <td>{ficha.conselho}</td>
-              <td>{ficha.unidade}</td>
-              <td>{rotuloSituacao(ficha.situacao)}</td>
+    <>
+      <div className="person">
+        <h1>Profissionais</h1>
+        <Link className="btn primary" href="/cadastros/profissionais/novo">Novo profissional</Link>
+      </div>
+      <div className="panel">
+        {erro ? <p>{erro}</p> : null}
+        <table>
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>E-mail</th>
+              <th>CBO</th>
+              <th>Papel</th>
+              <th>Conselho</th>
+              <th>Unidade</th>
+              <th>Situação</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </main>
+          </thead>
+          <tbody>
+            {fichas.map((ficha) => (
+              <tr key={ficha.id}>
+                <td>
+                  <Link href={`/cadastros/profissionais/${ficha.id}`}>{ficha.nome}</Link>
+                </td>
+                <td>{ficha.email}</td>
+                <td>{ficha.cbo}</td>
+                <td>{ficha.papel}</td>
+                <td>{ficha.conselho}</td>
+                <td>{ficha.unidade}</td>
+                <td>
+                  <span style={seloSituacao(ficha.situacao)}>{rotuloSituacao(ficha.situacao)}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

@@ -68,12 +68,26 @@ test("cadastro pede o tipo do grupo e não pede senha", () => {
   assert.deepEqual(cadastro.campos, ["tipo", "nome do grupo", "responsável", "cargo", "e-mail"]);
 });
 
-test("entrar não coleta senha", () => {
-  assert.equal(entrar.temSenha, false);
-  assert.equal(
-    entrar.aviso,
-    "O acesso da gestão para empresa, município, condomínio ou bairro ainda não está ligado neste site.",
+test("entrar pede login e senha", () => {
+  assert.equal(entrar.temSenha, true);
+  assert.equal(entrar.login, "Login");
+  assert.equal(entrar.senha, "Senha");
+  assert.equal(entrar.erro, "Login ou senha não conferem.");
+  assert.equal(entrar.esqueci, "Esqueci a senha");
+  assert.equal(entrar.destino, "/administracao");
+  assert.equal(entrar.href, "/cadastrar");
+  const fonte = readFileSync(
+    fileURLToPath(new URL("../app/(publico)/entrar/formulario.tsx", import.meta.url)),
+    "utf8",
   );
+  assert.equal(fonte.includes('type="password"'), true);
+  assert.equal(fonte.includes("<form"), true);
+  assert.equal(fonte.includes("method="), false);
+  assert.equal(fonte.includes("fetch("), false);
+  assert.equal(fonte.includes("sessionStorage"), false);
+  assert.equal(fonte.includes("entrar.erro"), true);
+  assert.equal(fonte.includes("entrar.esqueci"), true);
+  assert.equal(fonte.includes("entrar.destino"), true);
 });
 
 test("cadastro e contato não afirmam envio", () => {
@@ -84,6 +98,7 @@ test("cadastro e contato não afirmam envio", () => {
 test("o site público não envia senha nem formulário", () => {
   const raiz = fileURLToPath(new URL("../app/(publico)/", import.meta.url));
   for (const arquivo of arquivos(raiz)) {
+    if (arquivo.endsWith(`${join("entrar", "formulario.tsx")}`)) continue;
     const fonte = readFileSync(arquivo, "utf8");
     for (const trecho of proibidos) {
       assert.equal(fonte.includes(trecho), false, `${arquivo} contém ${trecho}`);

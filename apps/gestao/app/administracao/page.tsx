@@ -1,11 +1,18 @@
 import { Status } from "../status";
+import { fraseHome, tituloHome } from "../textos";
 
 export default function Page() {
   return (
-    <main>
-      <h1>Gestão</h1>
-      <p>Painel, mapa e campanha. Nenhuma rota recebe identificador de cidadão.</p>
-      <Status />
-    </main>
+    <>
+      <div className="person">
+        <h1>{tituloHome}</h1>
+      </div>
+      <div className="panel">
+        <p className="hint" style={{ marginTop: 0 }}>
+          {fraseHome}
+        </p>
+        <Status />
+      </div>
+    </>
   );
 }

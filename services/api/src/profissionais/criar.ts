@@ -8,7 +8,7 @@ import { derivarCbo } from "./cbo.ts";
 
 const ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 
-type Corpo = {
+export type Corpo = {
   nome: string;
   email: string;
   cbo: string;
@@ -17,7 +17,85 @@ type Corpo = {
   unidade: string;
   equipe: string;
   microarea: string;
+  cpf: string;
+  cns: string;
+  nascimento: string;
+  sexo: string;
+  cor: string;
+  etnia: string;
+  naturalidade: string;
+  nacionalidade: string;
+  escolaridade: string;
+  telefone: string;
+  cep: string;
+  logradouro: string;
+  numero: string;
+  complemento: string;
+  bairro: string;
+  municipio: string;
+  uf: string;
+  cnes: string;
+  cnpj: string;
+  tipoVinculo: string;
+  cargaHoraria: number;
 };
+
+function nuloSeVazio(valor: string): string | null {
+  return valor === "" ? null : valor;
+}
+
+function mensagemUnica(restricaoNome: string | undefined): string | undefined {
+  if (restricaoNome === "profissional_cpf_key") return "CPF já cadastrado.";
+  if (restricaoNome === "profissional_cns_key") return "CNS já cadastrado.";
+  if (restricaoNome === "profissional_conselho_uf_conselho_numero_conselho_key") {
+    return "Número de conselho já cadastrado.";
+  }
+  return undefined;
+}
+
+export function fichaDeCorpo(
+  id: string,
+  corpo: Corpo,
+  derivado: { papel: string; conselho: string },
+  email: string,
+  situacao: string,
+) {
+  return {
+    id,
+    nome: corpo.nome,
+    email,
+    cbo: corpo.cbo,
+    papel: derivado.papel,
+    conselho: derivado.conselho,
+    numeroConselho: corpo.numeroConselho,
+    ufConselho: corpo.ufConselho,
+    unidade: corpo.unidade,
+    equipe: corpo.equipe,
+    microarea: corpo.microarea,
+    situacao,
+    cpf: corpo.cpf,
+    cns: corpo.cns,
+    nascimento: corpo.nascimento,
+    sexo: corpo.sexo,
+    cor: corpo.cor,
+    etnia: corpo.etnia,
+    naturalidade: corpo.naturalidade,
+    nacionalidade: corpo.nacionalidade,
+    escolaridade: corpo.escolaridade,
+    telefone: corpo.telefone,
+    cep: corpo.cep,
+    logradouro: corpo.logradouro,
+    numero: corpo.numero,
+    complemento: corpo.complemento,
+    bairro: corpo.bairro,
+    municipio: corpo.municipio,
+    uf: corpo.uf,
+    cnes: nuloSeVazio(corpo.cnes),
+    cnpj: nuloSeVazio(corpo.cnpj),
+    tipoVinculo: corpo.tipoVinculo,
+    cargaHoraria: corpo.cargaHoraria,
+  };
+}
 
 export type EsquemaCorpo = {
   safeParse(
@@ -79,6 +157,10 @@ export async function criarProfissional(
   if ((conselhoRepetido.rowCount ?? 0) > 0) {
     throw new ErroHttp(409, "Número de conselho já cadastrado.");
   }
+  const cpfRepetido = await deps.pool.query("select id from profissional where cpf = $1", [corpo.cpf]);
+  if ((cpfRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CPF já cadastrado.");
+  const cnsRepetido = await deps.pool.query("select id from profissional where cns = $1", [corpo.cns]);
+  if ((cnsRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CNS já cadastrado.");
 
   const senha = senhaTemporaria();
   let loginId: string;
@@ -108,8 +190,16 @@ export async function criarProfissional(
     );
     await cliente.query(
       `insert into profissional (
-         id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea
-       ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+         id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea,
+         cpf, cns, nascimento, sexo, cor, etnia, naturalidade, nacionalidade, escolaridade,
+         telefone, cep, logradouro, numero, complemento, bairro, municipio, uf,
+         cnes, cnpj, tipo_vinculo, carga_horaria
+       ) values (
+         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+         $11, $12, $13, $14, $15, $16, $17, $18, $19,
+         $20, $21, $22, $23, $24, $25, $26, $27,
+         $28, $29, $30, $31
+       )`,
       [
         profissionalId,
         usuarioId,
@@ -121,20 +211,43 @@ export async function criarProfissional(
         corpo.unidade,
         corpo.equipe,
         corpo.microarea,
+        corpo.cpf,
+        corpo.cns,
+        corpo.nascimento,
+        corpo.sexo,
+        corpo.cor,
+        corpo.etnia,
+        corpo.naturalidade,
+        corpo.nacionalidade,
+        corpo.escolaridade,
+        corpo.telefone,
+        corpo.cep,
+        corpo.logradouro,
+        corpo.numero,
+        corpo.complemento,
+        corpo.bairro,
+        corpo.municipio,
+        corpo.uf,
+        nuloSeVazio(corpo.cnes),
+        nuloSeVazio(corpo.cnpj),
+        corpo.tipoVinculo,
+        corpo.cargaHoraria,
       ],
     );
     await cliente.query("commit");
-  } catch {
+  } catch (erro) {
     try {
       await cliente.query("rollback");
     } catch {
       // a transação já foi desfeita ou nem chegou a abrir
     }
+    const unica = mensagemUnica(nomeRestricao(erro));
     try {
       await deps.portas.apagarUsuario(loginId);
     } catch {
-      // o 502 abaixo é a resposta mesmo se o apagar falhar
+      throw new ErroHttp(502, "Não foi possível criar o login.");
     }
+    if (unica) throw new ErroHttp(409, unica);
     throw new ErroHttp(502, "Não foi possível criar o login.");
   } finally {
     cliente.release();
@@ -148,18 +261,13 @@ export async function criarProfissional(
   );
 
   return {
-    id: profissionalId,
-    nome: corpo.nome,
-    email,
-    cbo: corpo.cbo,
-    papel: derivado.papel,
-    conselho: derivado.conselho,
-    numeroConselho: corpo.numeroConselho,
-    ufConselho: corpo.ufConselho,
-    unidade: corpo.unidade,
-    equipe: corpo.equipe,
-    microarea: corpo.microarea,
-    situacao: "convite_pendente",
+    ...fichaDeCorpo(profissionalId, corpo, derivado, email, "convite_pendente"),
     senhaTemporaria: senha,
   };
+}
+
+function nomeRestricao(erro: unknown): string | undefined {
+  if (typeof erro !== "object" || erro === null || !("code" in erro)) return undefined;
+  if ((erro as { code?: string }).code !== "23505") return undefined;
+  return (erro as { constraint?: string }).constraint;
 }

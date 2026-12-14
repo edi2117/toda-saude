@@ -32,7 +32,7 @@ Os seis pontos do card cabem neste card só. Não nascem sub-issues. O rótulo `
 1. Dado o app da gestão no ar em `http://localhost:3013`, quando uma pessoa sem conta abre `/`, então a página mostra o nome **Gestão de Saúde** (marca do header e kicker), o subtítulo **Empresa, município, condomínio ou bairro**, o H1 **A saúde do seu grupo, no mesmo dia em que a equipe age.** e o lead que cita empresa, município, condomínio e bairro. Os quatro cards **Sua empresa**, **Seu município**, **Seu condomínio** e **Seu bairro** estão visíveis. Não mostra o H1 **Gestão** nem a frase **Painel, mapa e campanha.** Não dispara o login do Keycloak. Não chama `/cadastros/profissionais`.
 2. Dado essa home, quando a pessoa segue cada destino da nav, então `/quem-somos`, `/contato`, `/entrar` e `/cadastrar` abrem cada um no próprio endereço (não hash), com a mesma casca. A nav marca a rota atual. Nenhum desses links 404. `/cadastros/profissionais` continua existindo e **não** ganha essa nav.
 3. Dado `/cadastrar`, quando a pessoa vê a página, então há um `<select>` **Para quem é** com a opção vazia **Escolha** e as opções **Empresa**, **Município**, **Condomínio** e **Bairro**, e os campos **Nome da empresa, do município, do condomínio ou do bairro**, **Nome de quem responde**, **Cargo** e **E-mail**. Não há `<form>` nem `<input type="password">`. O botão **Pedir acesso** é `type="button"`. O cadastro de profissionais em `/cadastros/profissionais` e `/cadastros/profissionais/novo` não muda de rota nem de regra.
-4. Dado `/entrar`, quando a pessoa abre a página, então vê o kicker **Acesso da Gestão**, o H1 **Entrar** e o texto **O acesso da gestão para empresa, município, condomínio ou bairro ainda não está ligado neste site.** Não há `<form>` nem `<input>`. Não chama Keycloak, não grava token e não abre `/cadastros/profissionais`. Há o link **Cadastre o seu grupo** → `/cadastrar`.
+4. Dado `/entrar`, quando a pessoa abre a página, então vê o kicker **Acesso da Gestão**, o H1 **Entrar**, os campos **Login** e **Senha**, o link **Esqueci a senha** e o link **Cadastre o seu grupo** → `/cadastrar`. Login e senha que conferem, com papel gestão, guardam a sessão e abrem `/administracao`. Login ou senha que não conferem deixam a pessoa em `/entrar` e mostram **Login ou senha não conferem.** Emenda de 14 dez 2026, aprovada por edi2117: revoga o aviso sem campos de 13 dez 2026.
 5. Dado `/cadastrar` ou `/contato`, quando a pessoa aciona **Pedir acesso** ou **Enviar** — com campos vazios ou preenchidos —, então a página permanece no próprio endereço, mostra **O pedido não entra neste site. O acesso não abre agora.** (cadastro) ou **Nada foi enviado. Este site ainda não guarda mensagem.** (contato), **não** há `fetch` nem Server Action para a API, **não** nasce linha no banco, **não** cria usuário no Keycloak e **não** envia e-mail. Os botões são `type="button"` e não existe `<form>`.
 
 ## Premissas medidas
@@ -146,7 +146,9 @@ Nav ganha **Contato** entre Quem somos e Entrar.
 
 ### Entrar
 
-Visual do panel do protótipo (kicker e H1), **sem `<form>` e sem `<input>`**. O lead do protótipo (“Use o e-mail…”, `site-publico.html` linha 197) não entra: não há campo para usar. O print de login não é contrato de e-mail nem de senha. Texto no panel: `O acesso da gestão para empresa, município, condomínio ou bairro ainda não está ligado neste site.` Hint, como a linha 203 do protótipo: `Ainda não tem acesso?` com link `Cadastre o seu grupo` → `/cadastrar`. Não importa `sessao.ts`. Não redireciona. Title no Server Component: `Gestão de Saúde — login`.
+Emenda 14 dez 2026 (edi2117 aprovou nesta sessão). O texto de 13 dez 2026 — aviso, sem `<form>` e sem `<input>`, pm-2 — deixa de valer. O parecer daquele dia fica em `## Pareceres do painel` como registro, não como contrato.
+
+A página mostra o panel do protótipo com campos de autenticação. Kicker **Acesso da Gestão**, H1 **Entrar**, lead **Use o login e a senha de quem administra a empresa, o município, o condomínio ou o bairro.** Campos **Login** (`type="text"`, `autocomplete="username"`) e **Senha** (`type="password"`). O `<form>` não tem `method`: o envio chama o token do Keycloak (`grant_type=password`, client `todasaude-web`) e não coloca a senha na URL. Senha conferida e papel `gestao`: `guardarToken` (a mesma chave de `sessao.ts`, arquivo não editado) e navegação para `/administracao`. Senha que não confere, papel ausente ou falha de rede: permanece em `/entrar` e mostra **Login ou senha não conferem.** A senha não é gravada nem reexibida. Link **Esqueci a senha** abre a recuperação do realm `todasaude` (`resetPasswordAllowed`). Hint **Ainda não tem acesso?** com **Cadastre o seu grupo** → `/cadastrar`. Title no Server Component: `Gestão de Saúde — login`. O clique fica no Client Component `entrar/formulario.tsx`.
 
 ### Cadastrar
 
@@ -165,13 +167,13 @@ Campos, nesta ordem:
 ### O que não muda
 
 - `apps/gestao/app/cadastros/profissionais/sessao.ts` — não muda de pasta nem de lógica (chave, REDIRECT, `pathname === "/cadastros/profissionais"`).
-- API, Keycloak, CORS, `packages/api-client`, `services/api/db/*`.
+- API, CORS, `packages/api-client`, `services/api/db/*`. O realm do Keycloak ganha `resetPasswordAllowed` para o link **Esqueci a senha**.
 - Apps `paciente` e `atendimento`.
 - Nome da pasta `apps/gestao` e o papel `gestao`.
 
 ### Layout aprovado
 
-Contrato visual: `documentos/prototipo/site-publico.html` e os prints da home, cadastro e quem somos. Tipografia Inter 16px, rótulo 14px/700, controle 44px, botão primário teal, botão ghost branco com borda `--line`. Header marinho. Não copiar o JS de hash do protótipo. O print de login mostra e-mail e senha: a página entrega o panel e a copy, sem os campos de credencial.
+Contrato visual: `documentos/prototipo/site-publico.html` e os prints da home, cadastro e quem somos. Tipografia Inter 16px, rótulo 14px/700, controle 44px, botão primário teal, botão ghost branco com borda `--line`. Header marinho. Não copiar o JS de hash do protótipo. O print de login é contrato dos campos de credencial, pela emenda de 14 dez 2026. O rótulo do primeiro campo é **Login**, para aceitar o usuário da semente além do e-mail.
 
 ## File Change Summary
 
@@ -182,7 +184,9 @@ Contrato visual: `documentos/prototipo/site-publico.html` e os prints da home, c
 - `apps/gestao/app/(publico)/quem-somos/page.tsx` — criado
 - `apps/gestao/app/(publico)/contato/page.tsx` — Server Component, título
 - `apps/gestao/app/(publico)/contato/formulario.tsx` — Client Component
-- `apps/gestao/app/(publico)/entrar/page.tsx` — criado, Server Component
+- `apps/gestao/app/(publico)/entrar/page.tsx` — Server Component, título
+- `apps/gestao/app/(publico)/entrar/formulario.tsx` — Client Component, login e senha (emenda 14 dez 2026)
+- `apps/gestao/app/cadastros/profissionais/credencial.ts` — troca a senha pelo token; não edita `sessao.ts`
 - `apps/gestao/app/(publico)/cadastrar/page.tsx` — Server Component, título
 - `apps/gestao/app/(publico)/cadastrar/formulario.tsx` — Client Component
 - `apps/gestao/app/(publico)/casca.tsx` — criado, Client Component
@@ -192,7 +196,7 @@ Contrato visual: `documentos/prototipo/site-publico.html` e os prints da home, c
 - `apps/gestao/app/page.tsx` — removido
 - `apps/gestao/test/site-publico.test.ts` — criado
 
-Nenhum arquivo da API, nenhum SQL, nenhum arquivo de `cadastros/profissionais/`.
+Nenhum arquivo da API, nenhum SQL. Em `cadastros/profissionais/` a emenda de 14 dez 2026 só acrescenta `credencial.ts`. `sessao.ts` não muda.
 
 ## Migrations & compatibilidade
 
@@ -204,20 +208,20 @@ Reverter o merge da PR na `main`. As rotas novas somem; `/` volta ao stub. `/cad
 
 ## Verificação pós-deploy
 
-Este é o gate visível (o `node --test` não abre o browser). Abrir `https://<host-da-gestao>/` sem cookie. Conferir o nome Gestão de Saúde, o subtítulo com os quatro públicos e que a URL **não** redireciona para o Keycloak. Seguir nav: `/quem-somos`, `/contato`, `/entrar`, `/cadastrar` abrem (nenhum 404). A home mostra **Mapa do grupo** e **Ainda sem conta**. `/quem-somos` mostra **Organiza a promoção da saúde**. Em `/entrar` não há campo senha. Em `/cadastrar` o select tem os quatro tipos e não há senha. Preencher o e-mail, clicar **Pedir acesso** e **Enviar**: a URL não ganha query, a página não dispara requisição, e as frases honestas aparecem. O e-mail digitado não volta na tela. Abrir `/cadastros/profissionais` e confirmar que o OIDC continua nesse endereço e que **não** há o header público. `/administracao` mostra o stub do painel, sem o header público. Não há query de banco.
+Este é o gate visível (o `node --test` não abre o browser). Abrir `https://<host-da-gestao>/` sem cookie. Conferir o nome Gestão de Saúde, o subtítulo com os quatro públicos e que a URL **não** redireciona para o Keycloak. Seguir nav: `/quem-somos`, `/contato`, `/entrar`, `/cadastrar` abrem (nenhum 404). A home mostra **Mapa do grupo** e **Ainda sem conta**. `/quem-somos` mostra **Organiza a promoção da saúde**. Em `/entrar` há **Login**, **Senha**, **Esqueci a senha** e **Cadastre o seu grupo**. Senha errada mostra **Login ou senha não conferem.** e a URL continua `/entrar`. Login `gestao` com a senha da semente abre `/administracao` com a sessão da gestão. Em `/cadastrar` o select tem os quatro tipos e não há senha. Preencher o e-mail, clicar **Pedir acesso** e **Enviar**: a URL não ganha query, a página não dispara requisição, e as frases honestas aparecem. O e-mail digitado não volta na tela. Abrir `/cadastros/profissionais` e confirmar que o OIDC continua nesse endereço e que **não** há o header público. `/administracao` mostra o stub do painel, sem o header público. Não há query de banco.
 
 ## Plano de testes
 
 Comando: `node --experimental-strip-types --test apps/gestao/test/site-publico.test.ts`
 
-O teste importa `apps/gestao/app/(publico)/textos.ts` e lê como texto **todo** arquivo em `apps/gestao/app/(publico)/`. Não sobe o Next. Não fala com a API. Falha se algum arquivo dessa pasta contiver `type="password"`, `<form`, `method=`, `fetch(`, `sendBeacon`, `location.href`, `sessionStorage` ou `"use server"`.
+O teste importa `apps/gestao/app/(publico)/textos.ts` e lê como texto os arquivos em `apps/gestao/app/(publico)/`. Não sobe o Next. Não fala com a API. Fora de `entrar/formulario.tsx`, falha se algum arquivo dessa pasta contiver `type="password"`, `<form`, `method=`, `fetch(`, `sendBeacon`, `location.href`, `sessionStorage` ou `"use server"`. O formulário de entrar é a exceção da emenda de 14 dez 2026: tem senha e `<form`, sem `method=`, sem `fetch(` e sem `sessionStorage` no próprio arquivo (o token sai de `credencial.ts`).
 
 | Critério | Caso no arquivo |
 | --- | --- |
 | 1 | `home fala Gestão de Saúde e os quatro públicos` — `textos.home` contém o nome, o H1, o lead, os quatro títulos, `Mapa do grupo` e `Ainda sem conta`; `textos.quemSomos` contém `Organiza a promoção da saúde`; nenhum dos dois contém `Painel, mapa e campanha` |
 | 2 | `nav aponta para os quatro endereços` — `textos.nav` é `[ { rotulo: "Home", href: "/" }, { rotulo: "Quem somos", href: "/quem-somos" }, { rotulo: "Contato", href: "/contato" }, { rotulo: "Entrar", href: "/entrar" }, { rotulo: "Cadastrar", href: "/cadastrar" }]` |
 | 3 | `cadastro pede o tipo do grupo e não pede senha` — `textos.cadastro.tipos` é `["Empresa", "Município", "Condomínio", "Bairro"]`; `textos.cadastro.temSenha === false`; campos = tipo, nome do grupo, responsável, cargo, e-mail |
-| 4 | `entrar não coleta senha` — `textos.entrar.temSenha === false`; `textos.entrar.aviso` é a frase do critério 4 |
+| 4 | `entrar pede login e senha` — `textos.entrar.temSenha === true`; rótulos **Login** e **Senha**; erro **Login ou senha não conferem.**; link **Esqueci a senha**; destino `/administracao`; o formulário tem `type="password"` e `<form` sem `method=` |
 | 5 | `cadastro e contato não afirmam envio` — `textos.cadastro.aposEnvio` e `textos.contato.aposEnvio` iguais às frases do critério 5 |
 
 O teste de copy não substitui a verificação pós-deploy. Não há e2e neste repo (premissa). Não criar pasta `e2e/`.
@@ -229,15 +233,16 @@ O teste de copy não substitui a verificação pós-deploy. Não há e2e neste r
 - **O site público é `apps/gestao`, `/` é a home pública.** Reusa porta 3013, CORS e o app. Descartado `apps/publico`. Descartado `/site` como home.
 - **Só o grupo `(publico)`.** A casca pública não pode ser o root, senão o cadastro de profissionais herda o header. Descartado o grupo `(gestao)` e o move de `cadastros/`: a branch do #39 já edita `app/cadastros/profissionais/` e o root layout; mover a pasta duplica a árvore do OIDC. O recuo de 640px desce para `app/cadastros/layout.tsx`.
 - **`/administracao` herda o stub; o Home do #39 aponta para essa rota no merge.** A spec publicada do #39 não é reescrita aqui: a task 1 dessa branch já está no código. A tabela em `### Contrato com o #39` é o que vale quando as branches se encontram.
-- **Sem API, sem senha no cadastro, sem senha no Entrar, sem Keycloak no público.** Senha de não-cliente no mesmo origin do token OIDC (`sessionStorage`) foi bloqueio de segurança; o protótipo tem os campos; a spec não renderiza. Persistência e e-mail ficam para um card futuro (não há SMTP). Copy de submit **não** diz “recebemos”.
+- **Sem senha no cadastro e sem envio em contato.** Persistência de pedido e e-mail de contato ficam para um card futuro (não há SMTP). Copy de submit do cadastro e do contato **não** diz “recebemos”.
+- **Entrar autentica no mesmo origin (emenda 14 dez 2026).** A decisão de 13 dez 2026 recusava senha no origin do token. edi2117 revogou isso: `/entrar` pede login e senha, troca pelo token do Keycloak e guarda com `guardarToken`. Descartado manter o aviso sem campos. A senha não fica em disco nem na URL. Cadastro continua sem senha.
 - **Contato entra na nav.** O protótipo omitiu; o card lista o ponto.
-- **Copy literal do protótipo** na home e em quem somos. Os dois `<form method="get">` do protótipo (login linha 194, cadastro linha 208) **não** são copiados: Entrar não tem form nem input; Cadastrar é o `formulario.tsx` sem `<form>`, sem senha e sem `method=`.
+- **Copy literal do protótipo** na home e em quem somos. O `<form method="get">` do cadastro (linha 208) **não** é copiado: Cadastrar é o `formulario.tsx` sem `<form>`, sem senha e sem `method=`. O login do protótipo (linha 194) volta a ter campos, sem `method="get"`, pela emenda de 14 dez 2026.
 - **Inter via `next/font/google`, pesos 400, 600 e 700, no build.** O protótipo puxa `fonts.googleapis.com` no browser (pesos 560, 650, 750). Descartado o `<link>` em runtime: o visitante não fala com o Google. O fallback da pilha continua `Inter, "Segoe UI", system-ui, sans-serif`.
 - **Teste de copy + verificação humana no pós-deploy.** Não há e2e no repo. Inventar Playwright aqui é a primeira suíte do produto, fora deste card.
 
 ## Coding Standards
 
-TypeScript no estilo de `apps/gestao/app/page.tsx` da `main`. Copy em `textos.ts`. Client Component: a casca (`usePathname`) e os dois `formulario.tsx`. Home, quem somos, entrar e as `page.tsx` de contato e cadastro são Server Components — `metadata` não sai de client. Não adicionar dependência npm. Não criar `apps/publico`. Não editar `sessao.ts`. Não gravar senha, token nem pedido. Não usar hash (`#login`). Não ecoar input de PII depois do clique. Regras globais de página só sob `.publico`. Simplicidade: o HTML do protótipo vira JSX, não um design system novo. Rótulo público 14px, como `site-publico.html` linha 85. O rótulo 16px do #39 fica no shell da administração, fora de `.publico`.
+TypeScript no estilo de `apps/gestao/app/page.tsx` da `main`. Copy em `textos.ts`. Client Component: a casca (`usePathname`) e os dois `formulario.tsx`. Home, quem somos, entrar e as `page.tsx` de contato e cadastro são Server Components — `metadata` não sai de client. Não adicionar dependência npm. Não criar `apps/publico`. Não editar `sessao.ts`. Não gravar a senha nem o pedido de cadastro. O token de quem entrou por `/entrar` usa `guardarToken`. Não usar hash (`#login`). Não ecoar input de PII depois do clique. Regras globais de página só sob `.publico`. Simplicidade: o HTML do protótipo vira JSX, não um design system novo. Rótulo público 14px, como `site-publico.html` linha 85. O rótulo 16px do #39 fica no shell da administração, fora de `.publico`.
 
 ## Pareceres do painel
 
@@ -249,7 +254,7 @@ Painel: `cursor-task` (substituto; Claude CLI indisponível). Spec sensível fai
 | arquiteto | cursor-task | Refazer | [arq-1] alta — dois donos de `/`. Aplicado com a tabela de merge e com a base `origin/main`, sem grupo `(gestao)`. [arq-2] alta — a spec movia e não movia `cadastros/`. Aplicado: `cadastros/` fica no path atual; o 640px desce para `app/cadastros/layout.tsx`. [arq-3] media — teste não lia o JSX. Aplicado: o teste lê o fonte dos três arquivos e falha em senha, form, fetch e server action. [arq-4] media — `next/font/google` no root. Não aplicado como corte: é a mesma escolha do #39 e o visitante não chama o Google; falha de rede no build para a implementação, não vira `<link>` runtime. [arq-5] media — metadata em Client Component. Aplicado: título só no Server Component; o clique fica em `formulario.tsx`. |
 | seguranca | cursor-task | Aprovar com ajustes | [seg-1] media — teste não prendia envio. Aplicado junto com [arq-3]. [seg-2] media — CSP no origin do token. Não aplicado: `script-src 'self'` sem nonce quebra o bootstrap do Next 15; esta spec não ecoa input nem adiciona script de terceiro. CSP com nonce é outro card. [seg-3] baixa — fonte no build. Já era a decisão; mantido. [seg-4] baixa — REDIRECT em localhost. Não aplicado: `sessao.ts` não muda; o login público não entra neste card. |
 
-Divergência: produto queria o print de login como contrato; segurança e a spec recusam senha no mesmo origin do token. Ficou o aviso, sem campo. Não houve média.
+Divergência de 13 dez 2026: produto queria o print de login como contrato; segurança e a spec recusavam senha no mesmo origin do token. Ficou o aviso, sem campo. Não houve média. Emenda de 14 dez 2026: edi2117 revogou essa recusa. O contrato vigente de `/entrar` é o critério 4 reescrito acima.
 
 | Papel | Executor | Veredito | Achados |
 | --- | --- | --- | --- |

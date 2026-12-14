@@ -6,14 +6,52 @@ import {
   atualizarProfissional,
   emitirSenhaTemporaria,
   listarCbos,
-  obterCbo,
   obterProfissional,
   type CboItem,
   type CorpoProfissional,
+  type FichaProfissional,
 } from "@todasaude/api-client";
 import { esquecerToken } from "../sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "../acesso";
 import { corpoVazio, FormularioProfissional } from "../formulario";
+
+function textoOuVazio(valor: string | null) {
+  return valor ?? "";
+}
+
+function valorDaFicha(ficha: FichaProfissional): CorpoProfissional {
+  return {
+    nome: ficha.nome,
+    email: ficha.email,
+    cbo: ficha.cbo,
+    numeroConselho: ficha.numeroConselho,
+    ufConselho: ficha.ufConselho,
+    unidade: ficha.unidade,
+    equipe: ficha.equipe,
+    microarea: ficha.microarea,
+    cpf: textoOuVazio(ficha.cpf),
+    cns: textoOuVazio(ficha.cns),
+    nascimento: textoOuVazio(ficha.nascimento),
+    sexo: textoOuVazio(ficha.sexo),
+    cor: textoOuVazio(ficha.cor),
+    etnia: textoOuVazio(ficha.etnia),
+    naturalidade: textoOuVazio(ficha.naturalidade),
+    nacionalidade: textoOuVazio(ficha.nacionalidade),
+    escolaridade: textoOuVazio(ficha.escolaridade),
+    telefone: textoOuVazio(ficha.telefone),
+    cep: textoOuVazio(ficha.cep),
+    logradouro: textoOuVazio(ficha.logradouro),
+    numero: textoOuVazio(ficha.numero),
+    complemento: textoOuVazio(ficha.complemento),
+    bairro: textoOuVazio(ficha.bairro),
+    municipio: textoOuVazio(ficha.municipio),
+    uf: textoOuVazio(ficha.uf),
+    cnes: textoOuVazio(ficha.cnes),
+    cnpj: textoOuVazio(ficha.cnpj),
+    tipoVinculo: textoOuVazio(ficha.tipoVinculo),
+    cargaHoraria: ficha.cargaHoraria ?? "",
+  };
+}
 
 export default function EditarProfissional() {
   const parametros = useParams<{ id: string }>();
@@ -21,8 +59,6 @@ export default function EditarProfissional() {
   const { sessao } = useSessao();
   const [valor, setValor] = useState<CorpoProfissional>(corpoVazio);
   const [cbos, setCbos] = useState<CboItem[]>([]);
-  const [papel, setPapel] = useState("");
-  const [conselho, setConselho] = useState("");
   const [situacao, setSituacao] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
@@ -48,18 +84,7 @@ export default function EditarProfissional() {
         return;
       }
       setCbos(catalogo.corpo);
-      setValor({
-        nome: ficha.corpo.nome,
-        email: ficha.corpo.email,
-        cbo: ficha.corpo.cbo,
-        numeroConselho: ficha.corpo.numeroConselho,
-        ufConselho: ficha.corpo.ufConselho,
-        unidade: ficha.corpo.unidade,
-        equipe: ficha.corpo.equipe,
-        microarea: ficha.corpo.microarea,
-      });
-      setPapel(ficha.corpo.papel);
-      setConselho(ficha.corpo.conselho);
+      setValor(valorDaFicha(ficha.corpo));
       setSituacao(ficha.corpo.situacao);
       setPronta(true);
     });
@@ -67,30 +92,6 @@ export default function EditarProfissional() {
       ativo = false;
     };
   }, [sessao, id]);
-
-  useEffect(() => {
-    if (sessao.estado !== "token" || !pronta || !valor.cbo) return;
-    let ativo = true;
-    void obterCbo(urlDaApiPublica(), sessao.token, valor.cbo).then((resposta) => {
-      if (!ativo) return;
-      if (!resposta.ok) {
-        setPapel("");
-        setConselho("");
-        if (resposta.status === 401) {
-          esquecerToken();
-          setErro("Sessão inválida.");
-        }
-        else if (resposta.status === 403) setNegado(true);
-        else setErro(resposta.mensagem);
-        return;
-      }
-      setPapel(resposta.corpo.papel);
-      setConselho(resposta.corpo.conselho);
-    });
-    return () => {
-      ativo = false;
-    };
-  }, [sessao, pronta, valor.cbo]);
 
   async function salvar() {
     if (sessao.estado !== "token") return;
@@ -106,8 +107,7 @@ export default function EditarProfissional() {
       return;
     }
     setSituacao(resposta.corpo.situacao);
-    setPapel(resposta.corpo.papel);
-    setConselho(resposta.corpo.conselho);
+    setValor(valorDaFicha(resposta.corpo));
   }
 
   async function novaSenha() {
@@ -134,33 +134,35 @@ export default function EditarProfissional() {
   }
 
   return (
-    <main>
-      <h1>{valor.nome}</h1>
-      {senha ? (
-        <>
-          <p>{senha}</p>
-          <p>Esta senha não aparece de novo.</p>
-          <p>http://localhost:3012/entrar</p>
-        </>
-      ) : null}
-      <FormularioProfissional
-        valor={valor}
-        cbos={cbos}
-        papel={papel}
-        conselho={conselho}
-        situacao={situacao}
-        erro={erro}
-        aoMudar={setValor}
-        aoSalvar={() => void salvar()}
-        textoSalvar="Salvar"
-      />
-      {situacao === "convite_pendente" ? (
-        <p>
-          <button type="button" onClick={() => void novaSenha()}>
-            Nova senha temporária
-          </button>
-        </p>
-      ) : null}
-    </main>
+    <>
+      <div className="person">
+        <h1>{valor.nome}</h1>
+      </div>
+      <div className="panel">
+        {senha ? (
+          <>
+            <p>{senha}</p>
+            <p>Esta senha não aparece de novo.</p>
+            <p>http://localhost:3012/entrar</p>
+          </>
+        ) : null}
+        <FormularioProfissional
+          valor={valor}
+          cbos={cbos}
+          situacao={situacao}
+          erro={erro}
+          aoMudar={setValor}
+          aoSalvar={() => void salvar()}
+          textoSalvar="Salvar"
+        />
+        {situacao === "convite_pendente" ? (
+          <p>
+            <button className="btn primary" type="button" onClick={() => void novaSenha()}>
+              Nova senha temporária
+            </button>
+          </p>
+        ) : null}
+      </div>
+    </>
   );
 }

@@ -1,7 +1,10 @@
+import { ShellAdministracao } from "./pacientes/shell-administracao";
+import { tituloDocumento } from "../textos";
+
 export const metadata = {
-  title: "Toda Saúde — Gestão",
+  title: tituloDocumento,
 };
 
 export default function CadastrosLayout({ children }: { children: React.ReactNode }) {
-  return <div style={{ margin: 24, maxWidth: 640 }}>{children}</div>;
+  return <ShellAdministracao>{children}</ShellAdministracao>;
 }

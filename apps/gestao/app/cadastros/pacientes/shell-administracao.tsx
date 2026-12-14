@@ -1,0 +1,133 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+
+type GrupoId = "prof" | "pac" | "camp" | "prot" | "unid";
+
+const GRUPOS: {
+  id: GrupoId;
+  label: string;
+  prefix: string;
+  lista: string;
+  novo: string;
+}[] = [
+  {
+    id: "prof",
+    label: "Profissional",
+    prefix: "/cadastros/profissionais",
+    lista: "/cadastros/profissionais",
+    novo: "/cadastros/profissionais/novo",
+  },
+  {
+    id: "pac",
+    label: "Pacientes",
+    prefix: "/cadastros/pacientes",
+    lista: "/cadastros/pacientes",
+    novo: "/cadastros/pacientes/novo",
+  },
+  {
+    id: "camp",
+    label: "Campanhas",
+    prefix: "/cadastros/campanhas",
+    lista: "/cadastros/campanhas",
+    novo: "/cadastros/campanhas/novo",
+  },
+  {
+    id: "prot",
+    label: "Protocolos",
+    prefix: "/cadastros/protocolos",
+    lista: "/cadastros/protocolos",
+    novo: "/cadastros/protocolos/novo",
+  },
+  {
+    id: "unid",
+    label: "Unidades",
+    prefix: "/cadastros/unidades",
+    lista: "/cadastros/unidades",
+    novo: "/cadastros/unidades/novo",
+  },
+];
+
+function grupoDoPath(pathname: string): GrupoId | null {
+  for (const g of GRUPOS) {
+    if (pathname === g.prefix || pathname.startsWith(`${g.prefix}/`)) return g.id;
+  }
+  return null;
+}
+
+function itemAtivo(pathname: string, href: string, prefix: string): boolean {
+  if (href.endsWith("/novo")) return pathname === href;
+  if (href === prefix) {
+    return pathname === prefix || (pathname.startsWith(`${prefix}/`) && !pathname.endsWith("/novo"));
+  }
+  return pathname === href;
+}
+
+export function ShellAdministracao({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const grupoAtual = useMemo(() => grupoDoPath(pathname), [pathname]);
+  const [aberto, setAberto] = useState<GrupoId | null>(grupoAtual);
+
+  useEffect(() => {
+    if (grupoAtual) setAberto(grupoAtual);
+  }, [grupoAtual]);
+
+  const alternar = useCallback((id: GrupoId) => {
+    setAberto((atual) => (atual === id ? null : id));
+  }, []);
+
+  const homeOn = pathname === "/administracao";
+
+  return (
+    <div className="app-shell">
+      <aside className="lado">
+        <div className="brand">
+          <strong>Toda Saúde Municipal IA</strong>
+          <span>Administração</span>
+        </div>
+        <nav className="menu" aria-label="Administração">
+          <Link href="/administracao" className={`menu-item${homeOn ? " on" : ""}`}>
+            Home
+          </Link>
+          {GRUPOS.map((grupo) => {
+            const expandido = aberto === grupo.id;
+            const listaOn = itemAtivo(pathname, grupo.lista, grupo.prefix);
+            const novoOn = itemAtivo(pathname, grupo.novo, grupo.prefix);
+            return (
+              <div key={grupo.id}>
+                <button
+                  type="button"
+                  className="menu-item grupo-btn"
+                  aria-expanded={expandido}
+                  aria-controls={`sub-${grupo.id}`}
+                  onClick={() => alternar(grupo.id)}
+                >
+                  {grupo.label}
+                  <span className="seta" aria-hidden="true" />
+                </button>
+                <div className={`sanfona${expandido ? " aberta" : ""}`} id={`sub-${grupo.id}`}>
+                  <div className="sub">
+                    <Link
+                      href={grupo.lista}
+                      className={`menu-item${listaOn ? " on" : ""}`}
+                    >
+                      Lista
+                    </Link>
+                    <Link href={grupo.novo} className={`menu-item${novoOn ? " on" : ""}`}>
+                      Novo
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </nav>
+      </aside>
+      <div className="miolo">
+        <div className="desk">{children}</div>
+      </div>
+    </div>
+  );
+}

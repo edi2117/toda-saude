@@ -1,6 +1,6 @@
 export type DerivacaoCbo = {
   papel: "medicina" | "enfermagem" | "odontologia" | "apoio";
-  conselho: "CRM" | "COREN" | "CRO" | "CREFITO" | "CRFa" | "CRP" | "CRN";
+  conselho: "CRM" | "COREN" | "CRO" | "CREFITO" | "CRFa" | "CRP" | "CRN" | "CRF";
 };
 
 const EXATOS: Record<string, DerivacaoCbo> = {
