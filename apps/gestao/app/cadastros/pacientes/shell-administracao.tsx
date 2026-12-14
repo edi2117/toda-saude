@@ -78,7 +78,7 @@ export function ShellAdministracao({ children }: { children: ReactNode }) {
     setAberto((atual) => (atual === id ? null : id));
   }, []);
 
-  const homeOn = pathname === "/";
+  const homeOn = pathname === "/administracao";
 
   return (
     <div className="app-shell">
@@ -88,7 +88,7 @@ export function ShellAdministracao({ children }: { children: ReactNode }) {
           <span>Administração</span>
         </div>
         <nav className="menu" aria-label="Administração">
-          <Link href="/" className={`menu-item${homeOn ? " on" : ""}`}>
+          <Link href="/administracao" className={`menu-item${homeOn ? " on" : ""}`}>
             Home
           </Link>
           {GRUPOS.map((grupo) => {

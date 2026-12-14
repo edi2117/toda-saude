@@ -1,5 +1,5 @@
-import { Status } from "./status";
-import { fraseHome, tituloHome } from "./textos";
+import { Status } from "../status";
+import { fraseHome, tituloHome } from "../textos";
 
 export default function Page() {
   return (
