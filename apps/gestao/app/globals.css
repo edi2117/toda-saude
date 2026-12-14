@@ -503,6 +503,12 @@ button,
   margin: 12px 0 0;
 }
 
+.publico .erro {
+  color: #b91c1c;
+  font-size: 14px;
+  margin: 12px 0 0;
+}
+
 .publico .submit {
   width: 100%;
   margin-top: 18px;
