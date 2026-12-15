@@ -805,6 +805,7 @@ function escutarFicha(
 ) {
   const servidor: Server = createServer(async (req, res) => {
     const caminho = (req.url ?? "/").split("?")[0] ?? "/";
+    const busca = new URL(req.url ?? "/", "http://127.0.0.1").searchParams.get("q") ?? undefined;
     const autorizacao = typeof req.headers.authorization === "string" ? req.headers.authorization : undefined;
     try {
       const pedacos: Buffer[] = [];
@@ -817,7 +818,7 @@ function escutarFicha(
         status = 201;
         resposta = await criarProfissional({ autorizacao, corpo }, deps, esquema);
       } else if (req.method === "GET" && caminho === "/profissionais") {
-        resposta = await listarProfissionais(autorizacao, deps);
+        resposta = await listarProfissionais(autorizacao, deps, busca);
       } else if (req.method === "GET" && caminho === "/eu") {
         resposta = await lerEu(autorizacao, deps);
       } else if (req.method === "POST" && /^\/profissionais\/[^/]+\/senha-temporaria$/.test(caminho)) {
@@ -1089,6 +1090,100 @@ test("a lista não devolve a ficha civil", async () => {
     assert.equal((aberta.corpo as { cpf: string }).cpf, "10000000361");
   } finally {
     await limparPrefixo(pool, "teste-lista");
+    await fechar(base.servidor);
+    await pool.end();
+  }
+});
+
+test("filtra profissionais por nome, CPF, unidade e papel", async () => {
+  const pool = criarPool(urlDoTeste());
+  const esquema = await carregarCorpoProfissional(
+    fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
+  );
+  const { portas } = portasGestao("teste-filtro43");
+  await migrar(pool);
+  await limparPrefixo(pool, "teste-filtro43");
+  const deps = { pool, portas };
+  const base = await escutarFicha(deps, esquema);
+  let sequencia = 0;
+  async function criar(alteracoes: Partial<typeof fichaValida>) {
+    sequencia += 1;
+    const resposta = await enviar(base, "/profissionais", "gestao", {
+      ...fichaValida,
+      email: `filtro43${sequencia}@exemplo.com`,
+      numeroConselho: `880${String(sequencia).padStart(2, "0")}`,
+      cns: `1000000000000${String(30 + sequencia)}`,
+      ...alteracoes,
+    });
+    assert.equal(resposta.status, 201, JSON.stringify(resposta.corpo));
+    return (resposta.corpo as { id: string }).id;
+  }
+  async function buscar(q?: string) {
+    const caminho = q === undefined ? "/profissionais" : `/profissionais?q=${encodeURIComponent(q)}`;
+    const resposta = await pedirJson(base, "GET", caminho, "gestao");
+    assert.equal(resposta.status, 200, JSON.stringify(resposta.corpo));
+    const itens = resposta.corpo as Record<string, unknown>[];
+    for (const item of itens) assert.equal("cpf" in item, false);
+    return itens;
+  }
+  const contem = (itens: Record<string, unknown>[], id: string) => itens.some((item) => item.id === id);
+  try {
+    const joao = await criar({ nome: "Zzfiltro43 João", cpf: "20000000299" });
+    const beta = await criar({ nome: "Zzfiltro43 Beta", unidade: "UBS 1 Norte", cpf: "20000000370" });
+    const gama = await criar({ nome: "Zzfiltro43 Gama", cpf: "20000000531" });
+    const cpfUnico = await criar({ nome: "Zzfiltro43 Cpf", cpf: "77123456785" });
+    const delta = await criar({ nome: "Zzfiltro43 Delta", cpf: "20000000450" });
+    const echo = await criar({ nome: "Zzfiltro43 Echo", cbo: "223505", cpf: "20000000612" });
+    const porcento = await criar({ nome: "Zzfiltro43 Porcento", cpf: "20000000701" });
+    const under = await criar({ nome: "Zzfiltro43 Under_score", cpf: "20000000884" });
+    const ana = await criar({ nome: "Zzfiltro43 Ana", cpf: "20000000965" });
+    const bruno = await criar({ nome: "Zzfiltro43 Bruno", cpf: "20000001007" });
+    const juca = await criar({ nome: "Zzfiltro43 Juca", unidade: "Sala 1", cpf: "20000000108" });
+    const kiki = await criar({ nome: "Zzfiltro43 Kiki", unidade: "Sala Norte", cbo: "223505", cpf: "20000001180" });
+
+    for (const q of [undefined, "", "   "]) assert.equal(contem(await buscar(q), joao), true);
+    for (const q of ["joao", "JOÃO", "João"]) assert.equal(contem(await buscar(q), joao), true, q);
+    assert.equal(contem(await buscar("medico"), joao), false);
+
+    const ubs1 = await buscar("UBS 1");
+    assert.equal(contem(ubs1, beta), true);
+    assert.equal(contem(ubs1, gama), false);
+
+    assert.equal(contem(await buscar("771.234"), cpfUnico), true);
+
+    const med = await buscar("med");
+    assert.equal(contem(med, delta), true);
+    assert.equal(contem(med, echo), false);
+
+    assert.equal(contem(await buscar("%"), porcento), false);
+    assert.equal(contem(await buscar("_"), porcento), false);
+    assert.equal(contem(await buscar("\\"), porcento), false);
+    assert.equal(contem(await buscar("under_score"), under), true);
+    const zz = await buscar("zzfiltro43");
+    assert.equal(contem(zz, porcento), true);
+    assert.equal(contem(zz, under), true);
+    assert.equal(contem(zz, ana), true);
+    assert.equal(contem(zz, bruno), true);
+    assert.ok(zz.findIndex((item) => item.id === ana) < zz.findIndex((item) => item.id === bruno));
+
+    const um = await buscar("1");
+    assert.equal(contem(um, juca), true);
+    assert.equal(contem(um, kiki), false);
+
+    const longa = await pedirJson(base, "GET", `/profissionais?q=${"a".repeat(201)}`, "gestao");
+    assert.equal(longa.status, 400);
+    assert.deepEqual(longa.corpo, { mensagem: "Busca aceita no máximo 200 caracteres." });
+
+    await assert.rejects(
+      () => listarProfissionais("Bearer gestao", deps, []),
+      (erro: unknown) => erro instanceof ErroHttp && erro.status === 400 && erro.message === "Busca inválida.",
+    );
+    await assert.rejects(
+      () => listarProfissionais(undefined, deps, []),
+      (erro: unknown) => erro instanceof ErroHttp && erro.status === 401 && erro.message === "Sessão inválida.",
+    );
+  } finally {
+    await limparPrefixo(pool, "teste-filtro43");
     await fechar(base.servidor);
     await pool.end();
   }
