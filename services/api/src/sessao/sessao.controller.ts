@@ -1,0 +1,124 @@
+import { randomUUID } from "node:crypto";
+import { Body, Controller, Post, Res } from "@nestjs/common";
+import { Client } from "pg";
+import { urlDoBanco } from "../db/migrar";
+import { gravarSessao } from "./redis";
+import { papelCasa, papelDoToken, pedirToken } from "./token";
+
+const MENSAGEM_CREDENCIAIS = "E-mail ou senha não conferem.";
+const MENSAGEM_INATIVA = "Esta conta está inativa.";
+
+type Usuario = { id: string; tipo: string; situacao: string };
+type Ficha = { id: string; situacao: string };
+
+function lerEntrada(body: unknown): { email: string; senha: string } | null {
+  if (!body || typeof body !== "object") {
+    return null;
+  }
+  const campos = body as { email?: unknown; senha?: unknown };
+  if (typeof campos.email !== "string" || typeof campos.senha !== "string") {
+    return null;
+  }
+  return { email: campos.email, senha: campos.senha };
+}
+
+type RespostaHttp = {
+  status(codigo: number): { json(corpo: unknown): void };
+  setHeader(nome: string, valor: string): void;
+};
+
+function responder(
+  res: RespostaHttp,
+  status: number,
+  erro: string,
+  mensagem?: string,
+): void {
+  res.status(status).json(mensagem ? { erro, mensagem } : { erro });
+}
+
+@Controller()
+export class SessaoController {
+  @Post("v1/sessao")
+  async entrar(@Body() body: unknown, @Res() res: RespostaHttp): Promise<void> {
+    const entrada = lerEntrada(body);
+    if (!entrada) {
+      responder(res, 401, "credenciais", MENSAGEM_CREDENCIAIS);
+      return;
+    }
+    const email = entrada.email.trim().toLowerCase();
+    const client = new Client({ connectionString: urlDoBanco() });
+    await client.connect();
+    try {
+      const usuarios = await client.query<Usuario>(
+        "SELECT id, tipo, situacao FROM usuario WHERE email = $1",
+        [email],
+      );
+      const usuario = usuarios.rows[0];
+      if (!usuario) {
+        responder(res, 401, "credenciais", MENSAGEM_CREDENCIAIS);
+        return;
+      }
+      if (usuario.situacao !== "ativo") {
+        responder(res, 403, "conta_inativa", MENSAGEM_INATIVA);
+        return;
+      }
+      let pacienteId: string | null = null;
+      if (usuario.tipo === "cidadao") {
+        const fichas = await client.query<Ficha>(
+          "SELECT id, situacao FROM paciente WHERE usuario_id = $1",
+          [usuario.id],
+        );
+        const ficha = fichas.rows[0];
+        if (!ficha) {
+          responder(res, 403, "sem_ficha");
+          return;
+        }
+        if (ficha.situacao !== "ativo") {
+          responder(res, 403, "conta_inativa", MENSAGEM_INATIVA);
+          return;
+        }
+        pacienteId = ficha.id;
+      }
+      const token = await pedirToken(email, entrada.senha);
+      if (!token.ok) {
+        if (token.erro === "keycloak") {
+          responder(res, 503, "keycloak");
+        } else {
+          responder(res, 401, "credenciais", MENSAGEM_CREDENCIAIS);
+        }
+        return;
+      }
+      const papel = papelDoToken(token.accessToken);
+      if (!papel) {
+        responder(res, 503, "papel");
+        return;
+      }
+      if (!papelCasa(papel, usuario.tipo)) {
+        responder(res, 403, "papel_divergente");
+        return;
+      }
+      const id = randomUUID();
+      const gravou = await gravarSessao(
+        id,
+        {
+          usuarioId: usuario.id,
+          pacienteId,
+          papel,
+          accessToken: token.accessToken,
+        },
+        token.expiresIn,
+      );
+      if (!gravou) {
+        responder(res, 503, "redis");
+        return;
+      }
+      res.setHeader(
+        "Set-Cookie",
+        `todasaude_sessao=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${token.expiresIn}`,
+      );
+      res.status(200).json({ papel });
+    } finally {
+      await client.end();
+    }
+  }
+}

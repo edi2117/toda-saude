@@ -4,6 +4,7 @@ import type { Pool } from "pg";
 
 const VERSAO = "001_profissional.sql";
 const VERSAO_FICHA = "002_profissional_ficha.sql";
+const VERSAO_CADASTRO = "001_cadastro_acesso.sql";
 
 export function caminhoDoCsv(cwd = process.cwd()): string {
   return primeiroExistente(cwd, [
@@ -23,6 +24,13 @@ export function caminhoDaFicha(cwd = process.cwd()): string {
   return primeiroExistente(cwd, [
     "services/api/db/002_profissional_ficha.sql",
     "db/002_profissional_ficha.sql",
+  ]);
+}
+
+export function caminhoDoCadastro(cwd = process.cwd()): string {
+  return primeiroExistente(cwd, [
+    "services/api/migrations/001_cadastro_acesso.sql",
+    "migrations/001_cadastro_acesso.sql",
   ]);
 }
 
@@ -72,6 +80,16 @@ async function aplicarArquivo(pool: Pool, arquivo: string, nome: string): Promis
 }
 
 export async function migrar(pool: Pool, cwd = process.cwd()): Promise<void> {
+  await pool.query(
+    `create table if not exists schema_migracao (
+       nome text primary key,
+       aplicada_em timestamptz not null default now()
+     )`,
+  );
+  if (!(await registrada(pool, VERSAO_CADASTRO))) {
+    await aplicarArquivo(pool, caminhoDoCadastro(cwd), VERSAO_CADASTRO);
+  }
+
   if (!(await registrada(pool, VERSAO))) {
     const client = await pool.connect();
     try {
