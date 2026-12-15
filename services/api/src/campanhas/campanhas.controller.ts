@@ -1,0 +1,76 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  HttpException,
+  Inject,
+  Post,
+  UploadedFile,
+  UseFilters,
+  UseGuards,
+  UseInterceptors,
+} from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import type { Pool } from "pg";
+import { ErroHttp } from "../auth/erro.ts";
+import { POOL, PORTAS, type PortasKeycloak } from "../auth/portas.ts";
+import { ARQUIVOS_CAMPANHA, type PortasArquivo } from "./arquivos.ts";
+import { CampanhaGuard } from "./campanha.guard.ts";
+import {
+  type ArquivoRecebido,
+  carregarCorpoCampanha,
+  criarCampanha,
+  listarCampanhas,
+} from "./campanhas.service.ts";
+import { ImagemInvalidaFilter } from "./imagem.filter.ts";
+
+@Controller()
+export class CampanhasController {
+  constructor(
+    @Inject(POOL) private readonly pool: Pool,
+    @Inject(PORTAS) private readonly portas: PortasKeycloak,
+    @Inject(ARQUIVOS_CAMPANHA) private readonly arquivos: PortasArquivo,
+  ) {}
+
+  @Get("campanhas")
+  listar(@Headers("authorization") autorizacao?: string) {
+    return this.chamar(() => listarCampanhas(autorizacao, this.deps()));
+  }
+
+  @Post("campanhas")
+  @HttpCode(201)
+  @UseGuards(CampanhaGuard)
+  @UseInterceptors(
+    FileInterceptor("imagem", {
+      limits: { fileSize: 5_000_000, files: 1, fields: 6, fieldSize: 40_000, parts: 7 },
+    }),
+  )
+  @UseFilters(ImagemInvalidaFilter)
+  criar(
+    @Body() corpo: unknown,
+    @UploadedFile() imagem?: ArquivoRecebido,
+    @Headers("authorization") autorizacao?: string,
+  ) {
+    return this.chamar(async () => {
+      const esquema = await carregarCorpoCampanha(__dirname);
+      return criarCampanha({ autorizacao, corpo, imagem }, this.deps(), esquema);
+    });
+  }
+
+  private deps() {
+    return { pool: this.pool, portas: this.portas, arquivos: this.arquivos };
+  }
+
+  private async chamar<T>(acao: () => Promise<T>): Promise<T> {
+    try {
+      return await acao();
+    } catch (erro) {
+      if (erro instanceof ErroHttp) {
+        throw new HttpException({ mensagem: erro.message }, erro.status);
+      }
+      throw erro;
+    }
+  }
+}

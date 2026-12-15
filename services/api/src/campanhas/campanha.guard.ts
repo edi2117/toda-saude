@@ -1,0 +1,38 @@
+import {
+  type CanActivate,
+  type ExecutionContext,
+  HttpException,
+  Inject,
+  Injectable,
+} from "@nestjs/common";
+import type { Pool } from "pg";
+import { ErroHttp } from "../auth/erro.ts";
+import { exigirGestao } from "../auth/guard.ts";
+import { POOL, PORTAS, type PortasKeycloak } from "../auth/portas.ts";
+
+@Injectable()
+export class CampanhaGuard implements CanActivate {
+  constructor(
+    @Inject(POOL) private readonly pool: Pool,
+    @Inject(PORTAS) private readonly portas: PortasKeycloak,
+  ) {}
+
+  async canActivate(contexto: ExecutionContext): Promise<boolean> {
+    const pedido = contexto
+      .switchToHttp()
+      .getRequest<{ headers: { authorization?: string } }>();
+    try {
+      await exigirGestao(
+        pedido.headers.authorization,
+        { pool: this.pool, portas: this.portas },
+        "Sem permissão para cadastrar campanha.",
+      );
+      return true;
+    } catch (erro) {
+      if (erro instanceof ErroHttp) {
+        throw new HttpException({ mensagem: erro.message }, erro.status);
+      }
+      throw erro;
+    }
+  }
+}

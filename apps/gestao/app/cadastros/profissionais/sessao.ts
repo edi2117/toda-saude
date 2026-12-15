@@ -1,7 +1,18 @@
 const CHAVE = "todasaude.gestao.token";
 const VERIFICADOR = "todasaude.gestao.verificador";
-const REDIRECT = "http://localhost:3013/cadastros/profissionais";
+const ENTRADAS = [/^\/cadastros\/profissionais(\/|$)/, /^\/cadastros\/campanhas(\/|$)/];
+const SEM_SESSAO = "http://localhost:3013/cadastros/profissionais";
 const CLIENTE = "todasaude-web";
+
+function rotaDeEntrada(caminho: string) {
+  return ENTRADAS.some((rota) => rota.test(caminho));
+}
+
+function redirectAtual() {
+  return rotaDeEntrada(window.location.pathname)
+    ? window.location.origin + window.location.pathname
+    : SEM_SESSAO;
+}
 
 export type Sessao =
   | { estado: "token"; token: string }
@@ -32,7 +43,7 @@ export function entrar(keycloakUrl: string): Promise<Sessao> {
 async function executar(keycloakUrl: string): Promise<Sessao> {
   const atual = new URL(window.location.href);
   const codigo = atual.searchParams.get("code");
-  if (codigo && atual.pathname === "/cadastros/profissionais") {
+  if (codigo && rotaDeEntrada(atual.pathname)) {
     const verificador = sessionStorage.getItem(VERIFICADOR);
     sessionStorage.removeItem(VERIFICADOR);
     atual.searchParams.delete("code");
@@ -55,7 +66,7 @@ async function executar(keycloakUrl: string): Promise<Sessao> {
     `${keycloakUrl.replace(/\/$/, "")}/realms/todasaude/protocol/openid-connect/auth`,
   );
   destino.searchParams.set("client_id", CLIENTE);
-  destino.searchParams.set("redirect_uri", REDIRECT);
+  destino.searchParams.set("redirect_uri", redirectAtual());
   destino.searchParams.set("response_type", "code");
   destino.searchParams.set("scope", "openid");
   destino.searchParams.set("code_challenge", desafio);
@@ -69,7 +80,7 @@ async function trocarCodigo(keycloakUrl: string, codigo: string, verificador: st
     grant_type: "authorization_code",
     client_id: CLIENTE,
     code: codigo,
-    redirect_uri: REDIRECT,
+    redirect_uri: redirectAtual(),
     code_verifier: verificador,
   });
   const resposta = await fetch(
