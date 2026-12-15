@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `packages/api-client/src/campanhas.ts`, `packages/api-client/src/index.ts`, `apps/gestao/app/aviso.tsx`, `apps/gestao/app/layout.tsx`, `apps/gestao/app/cadastros/profissionais/sessao.ts`

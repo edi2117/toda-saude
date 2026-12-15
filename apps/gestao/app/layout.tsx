@@ -1,4 +1,5 @@
 import { Inter } from "next/font/google";
+import { Aviso } from "./aviso";
 import "./globals.css";
 
 const inter = Inter({
@@ -10,7 +11,10 @@ const inter = Inter({
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="pt-BR" className={inter.variable}>
-      <body>{children}</body>
+      <body>
+        {children}
+        <Aviso />
+      </body>
     </html>
   );
 }
