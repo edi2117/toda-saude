@@ -162,6 +162,12 @@ before(async () => {
     name: "Médico Campanha",
     realmRoles: ["medicina"],
   });
+  tokens.set("gestao-bloqueada", {
+    sub: "teste-campanha-bloqueado",
+    email: "bloqueado.campanha@todasaude.local",
+    name: "Gestão Bloqueada",
+    realmRoles: ["gestao"],
+  });
   await migrar(pool);
 });
 
@@ -739,6 +745,41 @@ test("outro papel não cadastra e não lista", async () => {
   const lista = await esperarErro(() => listarCampanhas("Bearer medicina", deps(arquivos)));
   assert.equal(lista.status, 403);
   assert.equal(lista.mensagem, "Sem permissão para cadastrar campanha.");
+});
+
+test("usuário bloqueado não cadastra nem lista", async () => {
+  const arquivos = arquivoFalso();
+  await pool.query(
+    `insert into usuario (id, keycloak_id, email, nome, tipo, situacao)
+     values ($1, $2, $3, $4, 'administrador', 'bloqueado')
+     on conflict (keycloak_id) do update set situacao = 'bloqueado'`,
+    [
+      randomUUID(),
+      "teste-campanha-bloqueado",
+      "bloqueado.campanha@todasaude.local",
+      "Gestão Bloqueada",
+    ],
+  );
+  const antes = await contarCampanhas();
+  const cadastro = await esperarErro(() =>
+    criarCampanha(
+      {
+        autorizacao: "Bearer gestao-bloqueada",
+        corpo: { ...corpoBase, exibirNaWeb: "true" },
+        imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+      },
+      deps(arquivos),
+      corpoCampanha,
+    ),
+  );
+  assert.equal(cadastro.status, 403);
+  assert.equal(cadastro.mensagem, "Esta conta está inativa.");
+  assert.equal(arquivos.guardadas.length, 0);
+  assert.equal(await contarCampanhas(), antes);
+
+  const lista = await esperarErro(() => listarCampanhas("Bearer gestao-bloqueada", deps(arquivos)));
+  assert.equal(lista.status, 403);
+  assert.equal(lista.mensagem, "Esta conta está inativa.");
 });
 
 test("sem token não cadastra e não lista", async () => {
