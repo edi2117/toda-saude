@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `packages/contracts/src/campanha.ts`, `packages/contracts/src/profissional.ts`, `packages/contracts/src/index.ts`, `services/api/db/004_campanha.sql`, `services/api/src/db/migrate.ts`
