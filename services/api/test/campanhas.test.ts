@@ -11,6 +11,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { NestFactory } from "@nestjs/core";
 import { corpoCampanha } from "../../../packages/contracts/src/campanha.ts";
 import { ErroHttp } from "../src/auth/erro.ts";
+import { lerEu } from "../src/eu.ts";
+import { listarProfissionais } from "../src/profissionais/profissionais.service.ts";
 import type { IdentidadeToken, PortasKeycloak } from "../src/auth/portas.ts";
 import type { PortasArquivo } from "../src/campanhas/arquivos.ts";
 import { criarCampanha, listarCampanhas } from "../src/campanhas/campanhas.service.ts";
@@ -808,7 +810,7 @@ test("outro papel não cadastra e não lista", async () => {
   assert.equal(lista.mensagem, "Sem permissão para cadastrar campanha.");
 });
 
-test("usuário bloqueado não cadastra nem lista", async () => {
+test("usuário bloqueado não acessa campanhas, profissionais nem /eu", async () => {
   const arquivos = arquivoFalso();
   await pool.query(
     `insert into usuario (id, keycloak_id, email, nome, tipo, situacao)
@@ -841,6 +843,16 @@ test("usuário bloqueado não cadastra nem lista", async () => {
   const lista = await esperarErro(() => listarCampanhas("Bearer gestao-bloqueada", deps(arquivos)));
   assert.equal(lista.status, 403);
   assert.equal(lista.mensagem, "Esta conta está inativa.");
+
+  const profissionais = await esperarErro(() =>
+    listarProfissionais("Bearer gestao-bloqueada", deps(arquivos)),
+  );
+  assert.equal(profissionais.status, 403);
+  assert.equal(profissionais.mensagem, "Esta conta está inativa.");
+
+  const eu = await esperarErro(() => lerEu("Bearer gestao-bloqueada", deps(arquivos)));
+  assert.equal(eu.status, 403);
+  assert.equal(eu.mensagem, "Esta conta está inativa.");
 });
 
 test("sem token não cadastra e não lista", async () => {
