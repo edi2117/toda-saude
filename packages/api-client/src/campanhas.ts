@@ -27,8 +27,13 @@ async function pedir<T>(
   } catch {
     return { ok: false, status: 0, mensagem: "A API ainda não respondeu." };
   }
-  const texto = await resposta.text();
-  const json = texto ? (JSON.parse(texto) as unknown) : null;
+  let json: unknown;
+  try {
+    const texto = await resposta.text();
+    json = texto ? (JSON.parse(texto) as unknown) : null;
+  } catch {
+    return { ok: false, status: resposta.status, mensagem: "A API ainda não respondeu." };
+  }
   if (!resposta.ok) {
     const mensagem =
       json && typeof json === "object" && "mensagem" in json && typeof json.mensagem === "string"
