@@ -1,13 +1,10 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
-import { urlDoKeycloak } from "../../cadastros/profissionais/acesso";
 import { autenticar, urlEsqueciSenha } from "../../cadastros/profissionais/credencial";
 import { entrar } from "../textos";
 
 export function Formulario() {
-  const router = useRouter();
   const [login, setLogin] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState(false);
@@ -17,13 +14,13 @@ export function Formulario() {
     evento.preventDefault();
     setErro(false);
     setEnviando(true);
-    const ok = await autenticar(urlDoKeycloak(), login, senha);
+    const ok = await autenticar(login, senha);
     setEnviando(false);
     if (!ok) {
       setErro(true);
       return;
     }
-    router.push(entrar.destino);
+    window.location.assign(entrar.destino);
   }
 
   return (
@@ -53,7 +50,7 @@ export function Formulario() {
             onChange={(evento) => setSenha(evento.target.value)}
           />
           <p className="hint">
-            <a href={urlEsqueciSenha(urlDoKeycloak())}>{entrar.esqueci}</a>
+            <a href={urlEsqueciSenha()}>{entrar.esqueci}</a>
           </p>
           <button className="btn primary submit" type="submit" disabled={enviando}>
             {entrar.botao}

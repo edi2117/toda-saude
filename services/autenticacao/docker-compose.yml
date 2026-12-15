@@ -1,0 +1,45 @@
+# Autenticação. Sessão no Redis, conta no Postgres via Prisma.
+# Antes: docker compose -f dev/compartilhado/docker-compose.yml up -d
+
+name: todasaude-autenticacao
+
+services:
+  autenticacao:
+    build:
+      context: ../../dev
+      dockerfile: node.Dockerfile
+    image: todasaude-node:dev
+    container_name: todasaude-autenticacao
+    init: true
+    user: "1000:1000"
+    working_dir: /repo
+    command:
+      - bash
+      - -lc
+      - |
+        set -euo pipefail
+        cd /repo/services/autenticacao
+        if [ ! -x node_modules/.bin/nest ]; then
+          npm install --no-package-lock --no-fund --no-audit
+        fi
+        exec npx nest start --watch
+    environment:
+      HOME: /home/node
+      PORT: "4020"
+      DATABASE_URL: postgresql://todasaude:todasaude@postgres:5432/todasaude
+      REDIS_URL: redis://redis:6379
+      AUTENTICACAO_CHAVE: todasaude-dev
+      RECUPERACAO_DIRETA: "true"
+    volumes:
+      - ../../:/repo
+    ports:
+      - "4020:4020"
+    networks:
+      todasaude:
+        aliases:
+          - autenticacao
+
+networks:
+  todasaude:
+    external: true
+    name: todasaude

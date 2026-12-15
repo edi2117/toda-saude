@@ -3,6 +3,7 @@ const VERIFICADOR = "todasaude.gestao.verificador";
 const ENTRADAS = [/^\/cadastros\/profissionais(\/|$)/, /^\/cadastros\/campanhas(\/|$)/];
 const SEM_SESSAO = "http://localhost:3013/cadastros/profissionais";
 const CLIENTE = "todasaude-web";
+const CHAVE_USUARIO = "todasaude.gestao.usuario";
 
 function rotaDeEntrada(caminho: string) {
   return ENTRADAS.some((rota) => rota.test(caminho));
@@ -19,7 +20,13 @@ export type Sessao =
   | { estado: "redirecionando" }
   | { estado: "falha" };
 
-let emCurso: Promise<Sessao> | null = null;
+export type UsuarioSessao = {
+  nome: string;
+  email: string;
+  papel: string;
+  tipo: string;
+  situacao: string;
+};
 
 export function lerToken(): string | null {
   return sessionStorage.getItem(CHAVE);
@@ -29,11 +36,44 @@ export function guardarToken(token: string) {
   sessionStorage.setItem(CHAVE, token);
 }
 
-export function esquecerToken() {
-  sessionStorage.removeItem(CHAVE);
+export function guardarUsuario(usuario: UsuarioSessao) {
+  sessionStorage.setItem(CHAVE_USUARIO, JSON.stringify(usuario));
 }
 
-export function entrar(keycloakUrl: string): Promise<Sessao> {
+export function lerUsuario(): UsuarioSessao | null {
+  const cru = sessionStorage.getItem(CHAVE_USUARIO);
+  if (!cru) return null;
+  try {
+    const json = JSON.parse(cru) as Partial<UsuarioSessao>;
+    if (typeof json.nome !== "string" || typeof json.email !== "string") return null;
+    return {
+      nome: json.nome,
+      email: json.email,
+      papel: typeof json.papel === "string" ? json.papel : "",
+      tipo: typeof json.tipo === "string" ? json.tipo : "",
+      situacao: typeof json.situacao === "string" ? json.situacao : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function esquecerToken() {
+  sessionStorage.removeItem(CHAVE);
+  sessionStorage.removeItem(CHAVE_USUARIO);
+}
+
+let emCurso: Promise<Sessao> | null = null;
+
+export function entrar(keycloakUrl?: string): Promise<Sessao> {
+  if (!keycloakUrl) {
+    const guardado = lerToken();
+    if (guardado) return Promise.resolve({ estado: "token", token: guardado });
+    if (window.location.pathname !== "/entrar") {
+      window.location.assign("/entrar");
+    }
+    return Promise.resolve({ estado: "redirecionando" });
+  }
   emCurso ??= executar(keycloakUrl).finally(() => {
     emCurso = null;
   });

@@ -4,7 +4,6 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   atualizarProfissional,
-  emitirSenhaTemporaria,
   listarCbos,
   obterProfissional,
   type CboItem,
@@ -63,7 +62,6 @@ export default function EditarProfissional() {
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
   const [pronta, setPronta] = useState(false);
-  const [senha, setSenha] = useState<string | null>(null);
 
   useEffect(() => {
     if (sessao.estado !== "token") return;
@@ -110,22 +108,6 @@ export default function EditarProfissional() {
     setValor(valorDaFicha(resposta.corpo));
   }
 
-  async function novaSenha() {
-    if (sessao.estado !== "token") return;
-    setErro(null);
-    const resposta = await emitirSenhaTemporaria(urlDaApiPublica(), sessao.token, id);
-    if (!resposta.ok) {
-      if (resposta.status === 401) {
-        esquecerToken();
-        setErro("Sessão inválida.");
-      }
-      else if (resposta.status === 403) setNegado(true);
-      else setErro(resposta.mensagem);
-      return;
-    }
-    setSenha(resposta.corpo.senhaTemporaria);
-  }
-
   if (sessao.estado === "falha") return <p>Sessão inválida.</p>;
   if (negado) return <p>{SEM_PERMISSAO}</p>;
   if (sessao.estado !== "token" || !pronta) {
@@ -139,13 +121,6 @@ export default function EditarProfissional() {
         <h1>{valor.nome}</h1>
       </div>
       <div className="panel">
-        {senha ? (
-          <>
-            <p>{senha}</p>
-            <p>Esta senha não aparece de novo.</p>
-            <p>http://localhost:3012/entrar</p>
-          </>
-        ) : null}
         <FormularioProfissional
           valor={valor}
           cbos={cbos}
@@ -155,13 +130,6 @@ export default function EditarProfissional() {
           aoSalvar={() => void salvar()}
           textoSalvar="Salvar"
         />
-        {situacao === "convite_pendente" ? (
-          <p>
-            <button className="btn primary" type="button" onClick={() => void novaSenha()}>
-              Nova senha temporária
-            </button>
-          </p>
-        ) : null}
       </div>
     </>
   );
