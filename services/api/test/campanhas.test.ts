@@ -550,6 +550,56 @@ test("commit falho apaga o objeto", async () => {
   assert.equal(await contarCampanhas(), antesCampanhas);
 });
 
+test("falha ao gravar auditoria desfaz campanha e apaga objeto", async () => {
+  const arquivos = arquivoFalso();
+  const poolComFalhaNaAuditoria = {
+    query: (...args: unknown[]) => (pool.query as (...a: unknown[]) => unknown)(...args),
+    connect: async () => {
+      const cliente = await pool.connect();
+      return {
+        query: async (sql: string, params?: unknown[]) => {
+          if (sql.includes("insert into auditoria")) throw new Error("falha na auditoria");
+          return cliente.query(sql, params);
+        },
+        release: () => cliente.release(),
+      };
+    },
+  } as unknown as typeof pool;
+
+  const titulo = "Campanha sem auditoria";
+  const antesCampanhas = await contarCampanhas();
+  const antesAuditoria = await pool.query(
+    "select count(*)::int as n from auditoria where ficha = 'campanha'",
+  );
+  try {
+    const erro = await esperarErro(() =>
+      criarCampanha(
+        {
+          autorizacao: "Bearer gestao",
+          corpo: { ...corpoBase, titulo, exibirNaWeb: "true" },
+          imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+        },
+        deps(arquivos, poolComFalhaNaAuditoria),
+        corpoCampanha,
+      ),
+    );
+    assert.equal(erro.status, 503);
+    assert.equal(erro.mensagem, "Não foi possível cadastrar a campanha.");
+    assert.equal(arquivos.guardadas.length, 1);
+    assert.deepEqual(arquivos.apagadas, [arquivos.guardadas[0].chave]);
+    assert.equal(await contarCampanhas(), antesCampanhas);
+    const linha = await pool.query("select id from campanha where titulo = $1", [titulo]);
+    assert.equal(linha.rowCount, 0);
+    const depoisAuditoria = await pool.query(
+      "select count(*)::int as n from auditoria where ficha = 'campanha'",
+    );
+    assert.equal(Number(depoisAuditoria.rows[0].n), Number(antesAuditoria.rows[0].n));
+  } finally {
+    const linha = await pool.query("select id from campanha where titulo = $1", [titulo]);
+    await limparCampanhas(linha.rows.map((r) => r.id));
+  }
+});
+
 test("commit com erro sem linha grava apaga o objeto", async () => {
   const arquivos = arquivoFalso();
   const poolComFalhaNoCommit = {
