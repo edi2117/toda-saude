@@ -11,6 +11,8 @@
     "emitDecoratorMetadata": true,
     "sourceMap": true,
     "incremental": true,
-    "declaration": false
-  }
+    "declaration": false,
+    "rewriteRelativeImportExtensions": true
+  },
+  "exclude": ["test", "dist", "node_modules"]
 }

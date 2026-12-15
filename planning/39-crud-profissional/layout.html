@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Toda Saúde — Administração</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;560;650;750&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --navy: #0f172a;
+      --ink: #0f172a;
+      --muted: #334155;
+      --line: #e2e8f0;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --teal: #0f766e;
+      --wash: #f0fdfa;
+      --focus: #0369a1;
+      --ok: #047857;
+      --ok-bg: #d1fae5;
+      --sky: #0369a1;
+      --sky-bg: #e0f2fe;
+      --amber: #b45309;
+      --amber-bg: #ffedd5;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      font-size: 16px;
+      line-height: 1.5;
+      display: flex;
+      flex-direction: row;
+      overflow: hidden;
+    }
+    a { color: var(--teal); }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    button, input, select { font: inherit; }
+    button, .btn { cursor: pointer; }
+    .lado {
+      flex: none;
+      width: 260px;
+      background: var(--navy);
+      color: white;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding: 20px 12px;
+      overflow: auto;
+    }
+    .brand { display: flex; flex-direction: column; gap: 2px; padding: 0 12px; }
+    .brand strong { font-size: 16px; letter-spacing: -0.01em; }
+    .brand span { font-size: 12px; color: #99f6e4; }
+    .menu { display: flex; flex-direction: column; gap: 4px; }
+    .menu button {
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      color: #e2e8f0;
+      font-size: 16px;
+      font-weight: 650;
+      padding: 10px 12px;
+      border-radius: 8px;
+      min-height: 44px;
+    }
+    .menu button.on { background: #1e293b; color: white; }
+    .grupo-btn { display: flex; align-items: center; justify-content: space-between; }
+    .seta {
+      width: 8px;
+      height: 8px;
+      border-right: 2px solid currentColor;
+      border-bottom: 2px solid currentColor;
+      transform: rotate(-45deg);
+      margin-right: 6px;
+      transition: transform 0.2s ease;
+    }
+    .grupo-btn[aria-expanded="true"] .seta { transform: rotate(45deg); }
+    .sanfona {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.2s ease;
+    }
+    .sanfona.aberta { grid-template-rows: 1fr; }
+    .sub { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 4px; padding-left: 12px; }
+    @media (prefers-reduced-motion: reduce) {
+      .seta, .sanfona { transition: none; }
+    }
+    .miolo {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .desk {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 36px 24px 24px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .desk > section {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .desk > section[hidden] { display: none; }
+    .panel {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      scrollbar-gutter: stable;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 28px;
+    }
+    .person, .row { flex: none; }
+    .person { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 16px; }
+    .person h2 { margin: 0; font-size: 28px; line-height: 1.15; letter-spacing: -0.03em; }
+    .hint { color: var(--muted); font-size: 14px; margin: 12px 0 0; }
+    .section-title {
+      margin: 22px 0 0;
+      font-size: 12px;
+      font-weight: 750;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--teal);
+    }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; }
+    .span { grid-column: 1 / -1; }
+    label { display: block; font-size: 16px; font-weight: 700; margin: 14px 0 6px; }
+    input, select {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: white;
+      color: var(--ink);
+      font-size: 16px;
+    }
+    input[readonly] { background: #f1f5f9; }
+    .row { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 0;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .btn.primary { background: var(--teal); color: white; }
+    .btn.ghost { background: white; color: var(--ink); border: 1px solid var(--line); }
+    .tag { font-size: 12px; font-weight: 750; border-radius: 999px; padding: 4px 8px; letter-spacing: 0.04em; }
+    .tag.ok { background: var(--ok-bg); color: var(--ok); }
+    .tag.wait { background: var(--sky-bg); color: var(--sky); }
+    .tag.amber { background: var(--amber-bg); color: var(--amber); }
+    .aviso { color: #9f1239; font-size: 14px; margin: 12px 0 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 12px 8px 0;
+    }
+    td { padding: 10px 12px 10px 0; border-top: 1px solid var(--line); vertical-align: middle; }
+    td a { color: var(--teal); font-weight: 700; text-decoration: none; }
+    @media (max-width: 980px) {
+      .fields { grid-template-columns: 1fr; }
+      .span { grid-column: auto; }
+      .lado { width: 220px; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="lado">
+    <div class="brand">
+      <strong>Toda Saúde Municipal IA</strong>
+      <span>Administração</span>
+    </div>
+    <nav class="menu" aria-label="Administração">
+      <button type="button" data-menu="home" data-ir="home" class="on">Home</button>
+      <button type="button" class="grupo-btn" id="abre-prof" aria-expanded="false" aria-controls="sub-prof">
+        Profissional
+        <span class="seta" aria-hidden="true"></span>
+      </button>
+      <div class="sanfona" id="sub-prof">
+        <div class="sub">
+          <button type="button" data-menu="lista" data-ir="lista">Lista</button>
+          <button type="button" data-menu="novo" data-ir="novo">Novo</button>
+        </div>
+      </div>
+      <button type="button" class="grupo-btn" id="abre-pac" aria-expanded="false" aria-controls="sub-pac">
+        Pacientes
+        <span class="seta" aria-hidden="true"></span>
+      </button>
+      <div class="sanfona" id="sub-pac">
+        <div class="sub">
+          <button type="button" data-menu="pac-lista" data-ir="pac-lista">Lista</button>
+          <button type="button" data-menu="pac-novo" data-ir="pac-novo">Novo</button>
+        </div>
+      </div>
+      <button type="button" class="grupo-btn" id="abre-camp" aria-expanded="false" aria-controls="sub-camp">
+        Campanhas
+        <span class="seta" aria-hidden="true"></span>
+      </button>
+      <div class="sanfona" id="sub-camp">
+        <div class="sub">
+          <button type="button" data-menu="camp-lista" data-ir="camp-lista">Lista</button>
+          <button type="button" data-menu="camp-novo" data-ir="camp-novo">Novo</button>
+        </div>
+      </div>
+      <button type="button" class="grupo-btn" id="abre-prot" aria-expanded="false" aria-controls="sub-prot">
+        Protocolos
+        <span class="seta" aria-hidden="true"></span>
+      </button>
+      <div class="sanfona" id="sub-prot">
+        <div class="sub">
+          <button type="button" data-menu="prot-lista" data-ir="prot-lista">Lista</button>
+          <button type="button" data-menu="prot-novo" data-ir="prot-novo">Novo</button>
+        </div>
+      </div>
+      <button type="button" class="grupo-btn" id="abre-unid" aria-expanded="false" aria-controls="sub-unid">
+        Unidades
+        <span class="seta" aria-hidden="true"></span>
+      </button>
+      <div class="sanfona" id="sub-unid">
+        <div class="sub">
+          <button type="button" data-menu="unid-lista" data-ir="unid-lista">Lista</button>
+          <button type="button" data-menu="unid-novo" data-ir="unid-novo">Novo</button>
+        </div>
+      </div>
+    </nav>
+  </aside>
+  <div class="miolo">
+  <main class="desk">
+    <section id="tela-home">
+      <div class="person"><h2>Administração</h2></div>
+      <div class="panel">
+        <p class="hint" style="margin-top:0">Painel, mapa e campanha. Nenhuma rota recebe identificador de cidadão.</p>
+      </div>
+    </section>
+    <section id="tela-lista" hidden>
+      <div class="person">
+        <h2>Profissionais</h2>
+        <a class="btn primary" href="#novo" data-ir="novo">Novo profissional</a>
+      </div>
+      <div class="panel">
+        <table>
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>E-mail</th>
+              <th>CBO</th>
+              <th>Papel</th>
+              <th>Conselho</th>
+              <th>Unidade</th>
+              <th>Situação</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><a href="#editar" data-ir="editar" data-quem="marina">Marina Alves</a></td>
+              <td>marina.alves@saude.local</td>
+              <td>225130</td>
+              <td>medicina</td>
+              <td>CRM</td>
+              <td>UBS Centro</td>
+              <td><span class="tag wait">Convite pendente</span></td>
+            </tr>
+            <tr>
+              <td><a href="#editar" data-ir="editar" data-quem="paulo">Paulo Nunes</a></td>
+              <td>paulo.nunes@saude.local</td>
+              <td>223505</td>
+              <td>enfermagem</td>
+              <td>COREN</td>
+              <td>UBS Centro</td>
+              <td><span class="tag ok">Ativo</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tela-novo" hidden>
+      <div class="person"><h2>Novo profissional</h2></div>
+      <form id="form-novo" class="panel"></form>
+    </section>
+
+    <section id="tela-pac-lista" hidden>
+      <div class="person">
+        <h2>Pacientes</h2>
+        <a class="btn primary" href="#pac-novo" data-ir="pac-novo">Novo paciente</a>
+      </div>
+      <div class="panel">
+        <p class="hint" style="margin-top:0">A lista de pacientes entra aqui.</p>
+      </div>
+    </section>
+
+    <section id="tela-pac-novo" hidden>
+      <div class="person"><h2>Novo paciente</h2></div>
+      <div class="panel">
+        <p class="hint" style="margin-top:0">A ficha de paciente entra aqui.</p>
+      </div>
+    </section>
+
+    <section id="tela-camp-lista" hidden>
+      <div class="person">
+        <h2>Campanhas</h2>
+        <a class="btn primary" href="#camp-novo" data-ir="camp-novo">Nova campanha</a>
+      </div>
+      <div class="panel">
+        <p class="hint" style="margin-top:0">A lista de campanhas entra aqui.</p>
+      </div>
+    </section>
+
+    <section id="tela-camp-novo" hidden>
+      <div class="person"><h2>Nova campanha</h2></div>
+      <div class="panel">
+        <p class="hint" style="margin-top:0">A ficha de campanha entra aqui.</p>
+      </div>
+    </section>
+
+    <section id="tela-prot-lista" hidden>
+      <div class="person">
+        <h2>Protocolos</h2>
+        <a class="btn primary" href="#prot-novo" data-ir="prot-novo">Novo protocolo</a>
+      </div>
+      <div class="panel">
+        <p class="hint" style="margin-top:0">A lista de protocolos entra aqui.</p>
+      </div>
+    </section>
+
+    <section id="tela-prot-novo" hidden>
+      <div class="person"><h2>Novo protocolo</h2></div>
+      <div class="panel">
+        <p class="hint" style="margin-top:0">A ficha de protocolo entra aqui.</p>
+      </div>
+    </section>
+
+    <section id="tela-unid-lista" hidden>
+      <div class="person">
+        <h2>Unidades</h2>
+        <a class="btn primary" href="#unid-novo" data-ir="unid-novo">Nova unidade</a>
+      </div>
+      <div class="panel">
+        <p class="hint" style="margin-top:0">A lista de unidades entra aqui.</p>
+      </div>
+    </section>
+
+    <section id="tela-unid-novo" hidden>
+      <div class="person"><h2>Nova unidade</h2></div>
+      <div class="panel">
+        <p class="hint" style="margin-top:0">A ficha de unidade entra aqui.</p>
+      </div>
+    </section>
+
+    <section id="tela-editar" hidden>
+      <div class="person">
+        <div>
+          <h2 id="editar-nome">Marina Alves</h2>
+          <p class="hint" id="editar-hint">UBS Centro · Equipe 1</p>
+        </div>
+        <span class="tag wait" id="editar-selo">Convite pendente</span>
+      </div>
+      <form id="form-editar" class="panel"></form>
+    </section>
+  </main>
+  </div>
+
+  <script>
+    const UFS = ["AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT","PA","PB","PE","PI","PR","RJ","RN","RO","RR","RS","SC","SE","SP","TO"];
+    const CBOS = [
+      ["225110","MÉDICO ALERGISTA E IMUNOLOGISTA"],["225151","MÉDICO ANESTESIOLOGISTA"],["225115","MÉDICO ANGIOLOGISTA"],
+      ["225121","MÉDICO ONCOLOGISTA CLÍNICO"],["225120","MÉDICO CARDIOLOGISTA"],["225210","MÉDICO CIRURGIÃO CARDIOVASCULAR"],
+      ["225215","MÉDICO CIRURGIÃO DE CABEÇA E PESCOÇO"],["225295","MÉDICO CIRURGIÃO DA MÃO"],["225220","MÉDICO CIRURGIÃO DO APARELHO DIGESTIVO"],
+      ["225225","MÉDICO CIRURGIÃO GERAL"],["225230","MÉDICO CIRURGIÃO PEDIÁTRICO"],["225235","MÉDICO CIRURGIÃO PLÁSTICO"],
+      ["225240","MÉDICO CIRURGIÃO TORÁCICO"],["225203","MÉDICO EM CIRURGIA VASCULAR"],["225305","MÉDICO CITOPATOLOGISTA"],
+      ["225135","MÉDICO DERMATOLOGISTA"],["225155","MÉDICO ENDOCRINOLOGISTA E METABOLOGISTA"],["225310","MÉDICO EM ENDOSCOPIA"],
+      ["225160","MÉDICO FISIATRA"],["223605","FISIOTERAPEUTA GERAL"],["223810","FONOAUDIÓLOGO"],
+      ["225165","MÉDICO GASTROENTEROLOGISTA"],["225175","MÉDICO GENETICISTA"],["225180","MÉDICO GERIATRA"],
+      ["225250","MÉDICO GINECOLOGISTA E OBSTETRA"],["225185","MÉDICO HEMATOLOGISTA"],["225340","MÉDICO HEMOTERAPEUTA"],
+      ["225195","MÉDICO HOMEOPATA"],["225103","MÉDICO INFECTOLOGISTA"],["225255","MÉDICO MASTOLOGISTA"],
+      ["225270","MÉDICO ORTOPEDISTA E TRAUMATOLOGISTA"],["225130","MÉDICO DE FAMÍLIA E COMUNIDADE"],["225150","MÉDICO EM MEDICINA INTENSIVA"],
+      ["225125","MÉDICO CLÍNICO"],["225315","MÉDICO EM MEDICINA NUCLEAR"],["225109","MÉDICO NEFROLOGISTA"],
+      ["225260","MÉDICO NEUROCIRURGIÃO"],["225350","MÉDICO NEUROFISIOLOGISTA"],["225112","MÉDICO NEUROLOGISTA"],
+      ["225118","MÉDICO NUTROLOGISTA"],["225265","MÉDICO OFTALMOLOGISTA"],["225275","MÉDICO OTORRINOLARINGOLOGISTA"],
+      ["225325","MÉDICO PATOLOGISTA"],["225148","MÉDICO ANATOMOPATOLOGISTA"],["225335","MÉDICO PATOLOGISTA CLÍNICO / MEDICINA LABORATORIAL"],
+      ["225124","MÉDICO PEDIATRA"],["225127","MÉDICO PNEUMOLOGISTA"],["225280","MÉDICO PROCTOLOGISTA"],
+      ["251510","PSICÓLOGO CLÍNICO"],["225133","MÉDICO PSIQUIATRA"],["225320","MÉDICO EM RADIOLOGIA E DIAGNÓSTICO POR IMAGEM"],
+      ["225330","MÉDICO RADIOTERAPEUTA"],["225136","MÉDICO REUMATOLOGISTA"],["225285","MÉDICO UROLOGISTA"],
+      ["223268","CIRURGIÃO DENTISTA - TRAUMATOLOGISTA BUCOMAXILOFACIAL"],["225105","MÉDICO ACUPUNTURISTA"],["225170","MÉDICO GENERALISTA"],
+      ["225290","MÉDICO CANCEROLOGISTA CIRÚRGICO"],["225122","MÉDICO CANCEROLOGISTA PEDIÁTRICO"],["225140","MÉDICO DO TRABALHO"],
+      ["223710","NUTRICIONISTA"],["223905","TERAPEUTA OCUPACIONAL"],["223208","CIRURGIÃO DENTISTA - CLÍNICO GERAL"],
+      ["223280","CIRURGIÃO DENTISTA - DENTÍSTICA"],["223284","CIRURGIÃO DENTISTA - DISFUNÇÃO TEMPOROMANDIBULAR E DOR OROFACIAL"],
+      ["223212","CIRURGIÃO DENTISTA - ENDODONTISTA"],["223220","CIRURGIÃO DENTISTA - ESTOMATOLOGISTA"],["223224","CIRURGIÃO DENTISTA - IMPLANTODONTISTA"],
+      ["223288","CIRURGIÃO DENTISTA - ODONTOLOGIA PARA PACIENTES COM NECESSIDADES ESPECIAIS"],["223228","CIRURGIÃO DENTISTA - ODONTOGERIATRA"],
+      ["223232","CIRURGIÃO DENTISTA - ODONTOLOGISTA LEGAL"],["223240","CIRURGIÃO DENTISTA - ORTOPEDISTA E ORTODONTISTA"],
+      ["223236","CIRURGIÃO DENTISTA - ODONTOPEDIATRA"],["223276","CIRURGIÃO DENTISTA - ODONTOLOGIA DO TRABALHO"],
+      ["223244","CIRURGIÃO DENTISTA - PATOLOGISTA BUCAL"],["223248","CIRURGIÃO DENTISTA - PERIODONTISTA"],
+      ["223252","CIRURGIÃO DENTISTA - PROTESIÓLOGO BUCOMAXILOFACIAL"],["223256","CIRURGIÃO DENTISTA - PROTESISTA"],
+      ["223260","CIRURGIÃO DENTISTA - RADIOLOGISTA"],["223272","CIRURGIÃO DENTISTA DE SAÚDE COLETIVA"],
+      ["223505","ENFERMEIRO"],["322205","TÉCNICO DE ENFERMAGEM"],["322230","AUXILIAR DE ENFERMAGEM"]
+    ];
+    const EXATOS = {
+      "223505": ["enfermagem","COREN"], "322205": ["enfermagem","COREN"], "322230": ["enfermagem","COREN"],
+      "223605": ["apoio","CREFITO"], "223905": ["apoio","CREFITO"], "223810": ["apoio","CRFa"],
+      "251510": ["apoio","CRP"], "223710": ["apoio","CRN"]
+    };
+    const PREFIXOS = { "2251": ["medicina","CRM"], "2252": ["medicina","CRM"], "2253": ["medicina","CRM"], "2232": ["odontologia","CRO"] };
+    const SEXO = [["feminino","Feminino"],["masculino","Masculino"]];
+    const COR = [["branca","Branca"],["preta","Preta"],["parda","Parda"],["amarela","Amarela"],["indigena","Indígena"]];
+    const ESCOLARIDADE = [
+      ["fundamental_incompleto","Fundamental incompleto"],["fundamental_completo","Fundamental completo"],
+      ["medio_incompleto","Médio incompleto"],["medio_completo","Médio completo"],
+      ["superior_incompleto","Superior incompleto"],["superior_completo","Superior completo"],
+      ["especializacao","Especialização"],["mestrado","Mestrado"],["doutorado","Doutorado"]
+    ];
+    const VINCULO = [
+      ["autonomo","Autônomo"],["clt","CLT"],["socio","Sócio/proprietário"],
+      ["cooperado","Cooperado"],["estatutario","Estatutário"],["residente","Residente"]
+    ];
+    const CHEIA = {
+      nome: "Marina Alves", email: "marina.alves@saude.local", cbo: "225130", numeroConselho: "12345", ufConselho: "SP",
+      unidade: "UBS Centro", equipe: "Equipe 1", microarea: "01", cpf: "52998224725", cns: "898001160660236",
+      nascimento: "1984-03-12", sexo: "feminino", cor: "parda", etnia: "",
+      naturalidade: "Campinas", nacionalidade: "Brasileira", escolaridade: "superior_completo",
+      telefone: "11987654321", cep: "13010000", logradouro: "Rua das Acácias", numero: "120", complemento: "",
+      bairro: "Centro", municipio: "Campinas", uf: "SP", cnes: "1234567", cnpj: "",
+      tipoVinculo: "estatutario", cargaHoraria: "40"
+    };
+    const LEGADO = {
+      nome: "Paulo Nunes", email: "paulo.nunes@saude.local", cbo: "223505", numeroConselho: "67890", ufConselho: "SP",
+      unidade: "UBS Centro", equipe: "Equipe 1", microarea: "02"
+    };
+
+    function derivar(codigo) {
+      return EXATOS[codigo] || PREFIXOS[codigo.slice(0, 4)] || ["", ""];
+    }
+    function esc(valor) {
+      return String(valor ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    }
+    function opcoes(lista, atual) {
+      const inicio = `<option value="">Selecione</option>`;
+      return inicio + lista.map(([valor, rotulo]) => `<option value="${esc(valor)}"${valor === atual ? " selected" : ""}>${esc(rotulo)}</option>`).join("");
+    }
+    function texto(nome, rotulo, valor, extra) {
+      const tipo = extra && extra.tipo ? ` type="${extra.tipo}"` : "";
+      const leitura = extra && extra.leitura ? " readonly" : "";
+      const largo = extra && extra.largo ? " span" : "";
+      return `<div class="${largo.trim()}"><label>${rotulo}<input name="${nome}" value="${esc(valor)}"${tipo}${leitura}></label></div>`;
+    }
+    function escolha(nome, rotulo, lista, atual, largo) {
+      return `<div class="${largo ? "span" : ""}"><label>${rotulo}<select name="${nome}">${opcoes(lista, atual || "")}</select></label></div>`;
+    }
+    function montar(form, dados, modo) {
+      const d = dados || {};
+      const ufs = UFS.map((uf) => [uf, uf]);
+      const situacao = modo === "editar"
+        ? texto("situacao", "Situação", d.situacao || (form.id === "form-editar" ? "Convite pendente" : "Ativo"), { leitura: true })
+        : "";
+      form.innerHTML = `
+        <div class="fields">
+          ${texto("nome", "Nome", d.nome, { largo: true })}
+          ${escolha("cbo", "CBO", CBOS.map(([c, n]) => [c, c + " — " + n]), d.cbo, true)}
+          ${texto("numeroConselho", "Número do conselho", d.numeroConselho)}
+          ${escolha("ufConselho", "UF do conselho", ufs, d.ufConselho)}
+          ${texto("unidade", "Unidade", d.unidade, { largo: true })}
+          ${texto("equipe", "Equipe", d.equipe)}
+          ${texto("microarea", "Microárea", d.microarea)}
+        </div>
+        <div class="section-title">Identificação</div>
+        <div class="fields">
+          ${texto("cpf", "CPF", d.cpf)}
+          ${texto("cns", "CNS", d.cns)}
+          ${texto("nascimento", "Data de nascimento", d.nascimento, { tipo: "date" })}
+          ${escolha("sexo", "Sexo", SEXO, d.sexo)}
+          ${escolha("cor", "Cor", COR, d.cor)}
+          ${texto("etnia", "Etnia", d.etnia)}
+          ${texto("naturalidade", "Naturalidade", d.naturalidade)}
+          ${texto("nacionalidade", "Nacionalidade", d.nacionalidade)}
+          ${escolha("escolaridade", "Escolaridade", ESCOLARIDADE, d.escolaridade, true)}
+        </div>
+        <div class="section-title">Contato e endereço</div>
+        <div class="fields">
+          ${texto("email", "E-mail", d.email, { tipo: "email", largo: true })}
+          ${texto("telefone", "Telefone", d.telefone)}
+          ${texto("cep", "CEP", d.cep)}
+          ${texto("logradouro", "Logradouro", d.logradouro, { largo: true })}
+          ${texto("numero", "Número", d.numero)}
+          ${texto("complemento", "Complemento", d.complemento)}
+          ${texto("bairro", "Bairro", d.bairro)}
+          ${texto("municipio", "Município", d.municipio)}
+          ${escolha("uf", "UF", ufs, d.uf)}
+        </div>
+        <div class="section-title">Vínculo</div>
+        <div class="fields">
+          ${texto("cnes", "CNES", d.cnes)}
+          ${texto("cnpj", "CNPJ", d.cnpj)}
+          ${escolha("tipoVinculo", "Tipo de vínculo", VINCULO, d.tipoVinculo)}
+          ${texto("cargaHoraria", "Carga horária semanal", d.cargaHoraria)}
+          ${situacao}
+        </div>
+        <p class="aviso erro" hidden>Carga horária acima de 66 horas.</p>
+        <div class="row"><button class="btn primary" type="submit">Salvar</button></div>
+      `;
+      form.onsubmit = (evento) => {
+        evento.preventDefault();
+        const carga = form.querySelector("[name=cargaHoraria]").value;
+        const erro = form.querySelector(".erro");
+        erro.hidden = !(carga !== "" && Number(carga) > 66);
+      };
+    }
+
+    montar(document.getElementById("form-novo"), {}, "novo");
+    montar(document.getElementById("form-editar"), CHEIA, "editar");
+
+    const telas = ["home", "lista", "novo", "editar", "pac-lista", "pac-novo", "camp-lista", "camp-novo", "prot-lista", "prot-novo", "unid-lista", "unid-novo"];
+    const itemDoMenu = { home: "home", lista: "lista", novo: "novo", editar: "lista", "pac-lista": "pac-lista", "pac-novo": "pac-novo", "camp-lista": "camp-lista", "camp-novo": "camp-novo", "prot-lista": "prot-lista", "prot-novo": "prot-novo", "unid-lista": "unid-lista", "unid-novo": "unid-novo" };
+    const grupoDaTela = { lista: "sub-prof", novo: "sub-prof", editar: "sub-prof", "pac-lista": "sub-pac", "pac-novo": "sub-pac", "camp-lista": "sub-camp", "camp-novo": "sub-camp", "prot-lista": "sub-prot", "prot-novo": "sub-prot", "unid-lista": "sub-unid", "unid-novo": "sub-unid" };
+    function definirSanfona(abertaId) {
+      document.querySelectorAll(".sanfona").forEach((el) => {
+        const aberto = el.id === abertaId;
+        el.classList.toggle("aberta", aberto);
+        document.querySelector(`[aria-controls="${el.id}"]`).setAttribute("aria-expanded", aberto ? "true" : "false");
+      });
+    }
+    function abrir(nome) {
+      for (const chave of telas) {
+        document.getElementById("tela-" + chave).hidden = chave !== nome;
+      }
+      const ativo = itemDoMenu[nome];
+      document.querySelectorAll("[data-menu]").forEach((item) => {
+        item.classList.toggle("on", item.getAttribute("data-menu") === ativo);
+      });
+      if (grupoDaTela[nome]) definirSanfona(grupoDaTela[nome]);
+    }
+    document.querySelectorAll(".grupo-btn").forEach((botao) => {
+      botao.addEventListener("click", () => {
+        const id = botao.getAttribute("aria-controls");
+        const vaiAbrir = botao.getAttribute("aria-expanded") !== "true";
+        definirSanfona(vaiAbrir ? id : null);
+      });
+    });
+    function abrirPessoa(quem) {
+      const pessoa = quem === "paulo"
+        ? { ...LEGADO, situacao: "Ativo" }
+        : { ...CHEIA, situacao: "Convite pendente" };
+      const selo = document.getElementById("editar-selo");
+      document.getElementById("editar-nome").textContent = pessoa.nome;
+      document.getElementById("editar-hint").textContent = pessoa.unidade + " · " + pessoa.equipe;
+      selo.textContent = quem === "paulo" ? "Ativo" : "Convite pendente";
+      selo.className = quem === "paulo" ? "tag ok" : "tag wait";
+      montar(document.getElementById("form-editar"), pessoa, "editar");
+      abrir("editar");
+    }
+    document.querySelectorAll("[data-ir]").forEach((link) => {
+      link.addEventListener("click", (evento) => {
+        evento.preventDefault();
+        const destino = link.getAttribute("data-ir");
+        if (destino === "editar") abrirPessoa(link.getAttribute("data-quem"));
+        else abrir(destino);
+      });
+    });
+  </script>
+</body>
+</html>

@@ -25,6 +25,7 @@ services:
       HOME: /home/node
       WATCHPACK_POLLING: "true"
       NEXT_PUBLIC_API_URL: http://localhost:4010
+      NEXT_PUBLIC_KEYCLOAK_URL: http://localhost:8080
     volumes:
       - ../../:/repo
     ports:

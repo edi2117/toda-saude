@@ -35,6 +35,8 @@ services:
       S3_SECRET_KEY: todasaude-minio
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_REALM: todasaude
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
     volumes:
       - ../../:/repo
     ports:

@@ -3,15 +3,8 @@ create table cbo (
   descricao text not null
 );
 
-create table usuario (
-  id uuid primary key,
-  keycloak_id text not null unique,
-  email text not null unique,
-  nome text not null,
-  tipo text not null check (tipo in ('cidadao', 'profissional', 'administrador')),
-  situacao text not null check (situacao in ('convite_pendente', 'ativo', 'bloqueado')),
-  criado_em timestamptz not null default now()
-);
+alter table usuario
+  add column if not exists criado_em timestamptz not null default now();
 
 create table profissional (
   id uuid primary key,
@@ -27,13 +20,15 @@ create table profissional (
   unique (conselho, uf_conselho, numero_conselho)
 );
 
-create table auditoria (
-  id uuid primary key,
-  ator_usuario_id uuid not null references usuario (id),
-  em timestamptz not null default now(),
-  ficha text not null,
-  ficha_id uuid not null,
-  campo text not null,
-  valor_anterior text,
-  valor_novo text
-);
+alter table auditoria add column if not exists valor_anterior text;
+alter table auditoria add column if not exists valor_novo text;
+
+do $$
+begin
+  if to_regclass('public.schema_migrations') is not null then
+    if (select count(*) from schema_migrations) <> 0 then
+      raise exception 'schema_migrations não está vazia';
+    end if;
+    drop table schema_migrations;
+  end if;
+end $$;

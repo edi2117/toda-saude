@@ -1,14 +1,24 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
-import { AppModule } from "./app.module";
-import { ligarCors } from "./cors";
-import { migrar } from "./db/migrar";
+import { portasDoAmbiente } from "./auth/keycloak.ts";
+import { AppModule } from "./app.module.ts";
+import { ligarCors } from "./cors.ts";
+import { criarPool } from "./db/pool.ts";
+import { migrar } from "./db/migrate.ts";
 
 async function bootstrap() {
-  await migrar();
-  const app = await NestFactory.create(AppModule);
-  ligarCors(app);
-  await app.listen(Number(process.env.PORT ?? 4010), "0.0.0.0");
+  const pool = criarPool();
+  try {
+    await migrar(pool);
+    const app = await NestFactory.create(
+      AppModule.register({ pool, portas: portasDoAmbiente() }),
+    );
+    ligarCors(app);
+    await app.listen(Number(process.env.PORT ?? 4010), "0.0.0.0");
+  } catch (erro) {
+    await pool.end();
+    throw erro;
+  }
 }
 
 bootstrap();
