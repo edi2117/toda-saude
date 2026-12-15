@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { listarProfissionais, type ResumoProfissional } from "@todasaude/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,16 @@ import { rotuloSituacao } from "./formulario";
 
 const COLUNAS = ["Nome", "E-mail", "CBO", "Papel", "Conselho", "Unidade", "Situação"] as const;
 const TAMANHO_PAGINA = 20;
+
+const controle = {
+  width: "100%",
+  minHeight: 44,
+  background: "#fff",
+  border: "1px solid #cbd5e1",
+  borderRadius: 10,
+  padding: "10px 12px",
+  boxSizing: "border-box" as const,
+};
 
 function varianteSituacao(situacao: string) {
   if (situacao === "ativo") return "success" as const;
@@ -26,7 +36,11 @@ export default function PaginaProfissionais() {
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
   const [pagina, setPagina] = useState(1);
+  const [rascunho, setRascunho] = useState("");
+  const [aplicada, setAplicada] = useState<string | null>(null);
+  const [buscando, setBuscando] = useState(false);
   const lista = useRef<HTMLDivElement>(null);
+  const consulta = useRef(0);
 
   useEffect(() => {
     if (sessao.estado !== "token") return;
@@ -62,6 +76,29 @@ export default function PaginaProfissionais() {
     if (lista.current) lista.current.scrollTop = 0;
   }
 
+  async function buscar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (buscando || sessao.estado !== "token") return;
+    const token = sessao.token;
+    const termo = rascunho.trim();
+    const anterior = aplicada;
+    const minha = ++consulta.current;
+    setAplicada(termo);
+    setPagina(1);
+    setBuscando(true);
+    if (lista.current) lista.current.scrollTop = 0;
+    const resposta = await listarProfissionais(urlDaApiPublica(), token, termo);
+    if (minha !== consulta.current) return;
+    setBuscando(false);
+    if (!resposta.ok) {
+      setAplicada(anterior);
+      setErro("Não foi possível buscar. A lista abaixo é a da consulta anterior.");
+      return;
+    }
+    setFichas(resposta.corpo);
+    setErro(null);
+  }
+
   if (sessao.estado === "falha") return <p className="text-destructive" role="alert">Sessão inválida.</p>;
   if (negado) return <p className="text-destructive" role="alert">{SEM_PERMISSAO}</p>;
   if (sessao.estado !== "token" || fichas === null) {
@@ -78,6 +115,30 @@ export default function PaginaProfissionais() {
         </Button>
       </div>
       <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <form onSubmit={buscar} className="flex shrink-0 flex-wrap items-end gap-3 px-4 pt-4">
+          <div className="flex w-64 max-w-full flex-col gap-1">
+            <label htmlFor="busca" className="text-sm font-medium text-foreground">
+              Busca
+            </label>
+            <input
+              id="busca"
+              name="q"
+              autoComplete="off"
+              maxLength={200}
+              placeholder="Nome, CPF, unidade ou papel"
+              style={controle}
+              value={rascunho}
+              onChange={(evento) => setRascunho(evento.target.value)}
+            />
+          </div>
+          <p className="text-sm text-muted-foreground">Papel: medicina, enfermagem, odontologia ou apoio.</p>
+          <Button type="submit" disabled={buscando}>
+            Buscar
+          </Button>
+        </form>
+        {aplicada ? (
+          <p className="shrink-0 px-4 pt-2 text-sm text-muted-foreground">Resultados para “{aplicada}”.</p>
+        ) : null}
         {erro ? <p className="shrink-0 px-4 pt-4 text-sm text-destructive" role="alert">{erro}</p> : null}
         <div ref={lista} className="min-h-0 min-w-0 flex-1 overflow-auto">
           <Table className="w-max min-w-full">
@@ -93,7 +154,7 @@ export default function PaginaProfissionais() {
               {fatia.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={COLUNAS.length} className="py-8 text-muted-foreground">
-                    Nenhum profissional cadastrado.
+                    {aplicada ? "Nenhum profissional encontrado." : "Nenhum profissional cadastrado."}
                   </TableCell>
                 </TableRow>
               ) : (
