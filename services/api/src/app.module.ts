@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from "@nestjs/common";
 import type { Pool } from "pg";
 import { POOL, PORTAS, type PortasKeycloak } from "./auth/portas.ts";
 import { ARQUIVOS_CAMPANHA, type PortasArquivo } from "./campanhas/arquivos.ts";
+import { CampanhasController } from "./campanhas/campanhas.controller.ts";
 import { EuController } from "./eu.controller.ts";
 import { HealthController } from "./health.controller.ts";
 import { CbosController } from "./profissionais/cbos.controller.ts";
@@ -16,7 +17,13 @@ export class AppModule {
   }): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, CbosController, ProfissionaisController, EuController],
+      controllers: [
+        HealthController,
+        CbosController,
+        ProfissionaisController,
+        CampanhasController,
+        EuController,
+      ],
       providers: [
         { provide: POOL, useValue: opcoes.pool },
         { provide: PORTAS, useValue: opcoes.portas },

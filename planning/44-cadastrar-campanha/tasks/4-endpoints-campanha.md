@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 1, 2
 Toca: `services/api/src/auth/guard.ts`, `services/api/src/app.module.ts`, `services/api/src/campanhas/campanha.guard.ts`, `services/api/src/campanhas/campanhas.controller.ts`, `services/api/src/campanhas/campanhas.service.ts`, `services/api/src/campanhas/imagem.filter.ts`

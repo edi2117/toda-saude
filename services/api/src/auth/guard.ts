@@ -11,6 +11,7 @@ export type Dependencias = {
 export async function exigirGestao(
   autorizacao: string | undefined,
   deps: Dependencias,
+  mensagemSemPermissao = "Sem permissão para cadastrar profissional.",
 ): Promise<{ usuarioId: string }> {
   const token = tokenDoBearer(autorizacao);
   if (!token) {
@@ -27,7 +28,7 @@ export async function exigirGestao(
     throw new ErroHttp(401, "Sessão inválida.");
   }
   if (!resolvida.papeis.includes("gestao")) {
-    throw new ErroHttp(403, "Sem permissão para cadastrar profissional.");
+    throw new ErroHttp(403, mensagemSemPermissao);
   }
   if (!resolvida.nome) {
     throw new ErroHttp(401, "Sessão inválida.");
