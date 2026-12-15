@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { PoolClient } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
 import { type Dependencias, exigirGestao } from "../auth/guard.ts";
 import type { PortasArquivo } from "./arquivos.ts";
@@ -152,8 +153,9 @@ export async function criarCampanha(
   }
 
   const exibirNaWeb = corpo.exibirNaWeb === "true";
-  const cliente = await deps.pool.connect();
+  let cliente: PoolClient | null = null;
   try {
+    cliente = await deps.pool.connect();
     await cliente.query("begin");
     await cliente.query(
       `insert into campanha (
@@ -178,10 +180,12 @@ export async function criarCampanha(
     );
     await cliente.query("commit");
   } catch {
-    try {
-      await cliente.query("rollback");
-    } catch {
-      // a transação já foi desfeita ou nem chegou a abrir
+    if (cliente !== null) {
+      try {
+        await cliente.query("rollback");
+      } catch {
+        // a transação já foi desfeita ou nem chegou a abrir
+      }
     }
     if (chave !== null) {
       try {
@@ -192,7 +196,7 @@ export async function criarCampanha(
     }
     throw new ErroHttp(503, "Não foi possível cadastrar a campanha.");
   } finally {
-    cliente.release();
+    cliente?.release();
   }
 
   return {

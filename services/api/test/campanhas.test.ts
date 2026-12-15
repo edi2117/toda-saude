@@ -463,6 +463,34 @@ test("minio fora não grava", async () => {
   assert.equal(await contarCampanhas(), antes);
 });
 
+test("connect falho depois do upload apaga a imagem e responde 503", async () => {
+  const arquivos = arquivoFalso();
+  const poolSemConexao = {
+    query: (...args: unknown[]) => (pool.query as (...a: unknown[]) => unknown)(...args),
+    connect: async () => {
+      throw new Error("sem conexão");
+    },
+  } as unknown as typeof pool;
+
+  const antes = await contarCampanhas();
+  const erro = await esperarErro(() =>
+    criarCampanha(
+      {
+        autorizacao: "Bearer gestao",
+        corpo: { ...corpoBase, titulo: "Campanha sem banco", exibirNaWeb: "true" },
+        imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+      },
+      deps(arquivos, poolSemConexao),
+      corpoCampanha,
+    ),
+  );
+  assert.equal(erro.status, 503);
+  assert.equal(erro.mensagem, "Não foi possível cadastrar a campanha.");
+  assert.equal(arquivos.guardadas.length, 1);
+  assert.deepEqual(arquivos.apagadas, [arquivos.guardadas[0].chave]);
+  assert.equal(await contarCampanhas(), antes);
+});
+
 test("commit falho apaga o objeto", async () => {
   const arquivos = arquivoFalso();
   const poolComFalha = {
