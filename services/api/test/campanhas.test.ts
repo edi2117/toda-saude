@@ -870,6 +870,46 @@ test("adaptador recusa chave fora de campanha/", async () => {
   }
 });
 
+test("MinIO que não responde expira em vez de prender o pedido", async () => {
+  const servidor: Server = createServer(() => {
+    // nunca responde
+  });
+  await new Promise<void>((resolve) => servidor.listen(0, "127.0.0.1", () => resolve()));
+  const endereco = servidor.address();
+  if (!endereco || typeof endereco === "string") throw new Error("sem porta");
+  const antes = {
+    S3_ENDPOINT: process.env.S3_ENDPOINT,
+    S3_ACCESS_KEY: process.env.S3_ACCESS_KEY,
+    S3_SECRET_KEY: process.env.S3_SECRET_KEY,
+  };
+  process.env.S3_ENDPOINT = `http://127.0.0.1:${endereco.port}`;
+  process.env.S3_ACCESS_KEY = "teste";
+  process.env.S3_SECRET_KEY = "teste";
+  try {
+    const adaptador = minioDaCampanha();
+    const inicio = Date.now();
+    await assert.rejects(
+      () =>
+        adaptador.guardar({
+          chave: `campanha/${randomUUID()}/a.jpg`,
+          bytes: Buffer.from([0xff, 0xd8, 0xff]),
+          tipo: "image/jpeg",
+        }),
+      /timeout|timed out/i,
+    );
+    const decorrido = Date.now() - inicio;
+    assert.ok(decorrido >= 14_000, `expirou cedo demais: ${decorrido}ms`);
+    assert.ok(decorrido < 50_000, `demorou demais: ${decorrido}ms`);
+  } finally {
+    for (const [chave, valor] of Object.entries(antes)) {
+      if (valor === undefined) delete process.env[chave];
+      else process.env[chave] = valor;
+    }
+    servidor.closeAllConnections();
+    await new Promise<void>((resolve) => servidor.close(() => resolve()));
+  }
+});
+
 type ModuloNest = {
   AppModule: {
     register(opcoes: {

@@ -5,6 +5,7 @@ const BALDE = "fotos";
 const PREFIXO = "campanha/";
 
 let cliente: S3Client | undefined;
+let chaveDoCliente: string | undefined;
 
 function exigirChaveDaCampanha(chave: string): void {
   if (!chave.startsWith(PREFIXO)) {
@@ -13,19 +14,26 @@ function exigirChaveDaCampanha(chave: string): void {
 }
 
 function clienteS3(): S3Client {
-  if (cliente) return cliente;
   const endpoint = process.env.S3_ENDPOINT;
   const accessKeyId = process.env.S3_ACCESS_KEY;
   const secretAccessKey = process.env.S3_SECRET_KEY;
   if (!endpoint || !accessKeyId || !secretAccessKey) {
     throw new Error("Ambiente do S3 incompleto.");
   }
+  const chave = `${endpoint}\n${accessKeyId}\n${secretAccessKey}`;
+  if (cliente && chaveDoCliente === chave) return cliente;
   cliente = new S3Client({
     region: "us-east-1",
     forcePathStyle: true,
     endpoint,
     credentials: { accessKeyId, secretAccessKey },
+    requestHandler: {
+      connectionTimeout: 2_000,
+      requestTimeout: 15_000,
+      throwOnRequestTimeout: true,
+    },
   });
+  chaveDoCliente = chave;
   return cliente;
 }
 
