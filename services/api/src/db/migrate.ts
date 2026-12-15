@@ -4,6 +4,7 @@ import type { Pool, PoolClient } from "pg";
 
 const VERSAO = "001_profissional.sql";
 const VERSAO_CADASTRO = "001_cadastro_acesso.sql";
+const PADRAO_MIGRACAO = /^\d{3}_[a-z0-9_]+\.sql$/;
 
 export function caminhoDoCsv(cwd = process.cwd()): string {
   return primeiroExistente(cwd, [
@@ -132,7 +133,7 @@ export async function migrar(pool: Pool, cwd = process.cwd()): Promise<void> {
 
   const diretorio = path.dirname(caminhoDoSql(cwd));
   const arquivos = readdirSync(diretorio)
-    .filter((nome) => nome.endsWith(".sql") && nome !== VERSAO)
+    .filter((nome) => PADRAO_MIGRACAO.test(nome) && nome !== VERSAO)
     .sort();
   for (const nome of arquivos) {
     const arquivo = path.join(diretorio, nome);

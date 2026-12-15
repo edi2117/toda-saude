@@ -2,8 +2,9 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, before, after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -914,6 +915,34 @@ test("migrar duas vezes não reaplica o 001", async () => {
   assert.equal(await registrada(pool, "002_profissional_ficha.sql"), true);
   assert.equal(await registrada(pool, "004_campanha.sql"), true);
   assert.equal(await registrada(pool, "999_inexistente.sql"), false);
+});
+
+test("migrar ignora arquivo .down.sql no diretório", async () => {
+  const base = mkdtempSync(path.join(tmpdir(), "campanha-migrar-"));
+  const dirDb = path.join(base, "db");
+  const dirMigrations = path.join(base, "migrations");
+  mkdirSync(dirDb, { recursive: true });
+  mkdirSync(dirMigrations, { recursive: true });
+  copyFileSync(path.join(raiz, "services/api/db/001_profissional.sql"), path.join(dirDb, "001_profissional.sql"));
+  copyFileSync(path.join(raiz, "services/api/db/004_campanha.sql"), path.join(dirDb, "004_campanha.sql"));
+  copyFileSync(
+    path.join(raiz, "services/api/migrations/001_cadastro_acesso.sql"),
+    path.join(dirMigrations, "001_cadastro_acesso.sql"),
+  );
+  writeFileSync(
+    path.join(dirDb, "005_falso.down.sql"),
+    "create table if not exists migracao_down_nao_deveria_rodar (id int);",
+  );
+  try {
+    await migrar(pool, base);
+    const existe = await pool.query(
+      "select to_regclass('public.migracao_down_nao_deveria_rodar') as t",
+    );
+    assert.equal(existe.rows[0].t, null);
+  } finally {
+    await pool.query("drop table if exists migracao_down_nao_deveria_rodar");
+    rmSync(base, { recursive: true, force: true });
+  }
 });
 
 test("adaptador recusa chave fora de campanha/", async () => {
