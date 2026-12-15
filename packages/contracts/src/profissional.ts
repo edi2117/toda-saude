@@ -30,7 +30,7 @@ const UFS = [
   "TO",
 ] as const;
 
-function texto(rotulo: string, maximo: number) {
+export function texto(rotulo: string, maximo: number) {
   return z
     .string({
       required_error: `Preencha ${rotulo}.`,

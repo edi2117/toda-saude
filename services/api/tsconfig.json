@@ -14,5 +14,5 @@
     "declaration": false,
     "rewriteRelativeImportExtensions": true
   },
-  "exclude": ["test", "dist", "node_modules"]
+  "exclude": ["test", "dist", "node_modules", "src/**/*.spec.ts"]
 }

@@ -11,6 +11,7 @@ export type Dependencias = {
 export async function exigirGestao(
   autorizacao: string | undefined,
   deps: Dependencias,
+  mensagemSemPermissao = "Sem permissão para cadastrar profissional.",
 ): Promise<{ usuarioId: string }> {
   const token = tokenDoBearer(autorizacao);
   if (!token) {
@@ -27,7 +28,7 @@ export async function exigirGestao(
     throw new ErroHttp(401, "Sessão inválida.");
   }
   if (!resolvida.papeis.includes("gestao")) {
-    throw new ErroHttp(403, "Sem permissão para cadastrar profissional.");
+    throw new ErroHttp(403, mensagemSemPermissao);
   }
   if (!resolvida.nome) {
     throw new ErroHttp(401, "Sessão inválida.");
@@ -133,11 +134,11 @@ async function garantirAdministrador(
   email: string,
   nome: string,
 ): Promise<string> {
-  const existente = await pool.query<{ id: string }>(
-    "select id from usuario where keycloak_id = $1",
+  const existente = await pool.query<{ id: string; situacao: string }>(
+    "select id, situacao from usuario where keycloak_id = $1",
     [sub],
   );
-  if (existente.rows[0]) return existente.rows[0].id;
+  if (existente.rows[0]) return idDeAdministradorAtivo(existente.rows[0]);
 
   const id = randomUUID();
   try {
@@ -150,11 +151,11 @@ async function garantirAdministrador(
   } catch (erro) {
     if (!ehUnico(erro)) throw erro;
     if (erro.constraint === "usuario_keycloak_id_key") {
-      const deNovo = await pool.query<{ id: string }>(
-        "select id from usuario where keycloak_id = $1",
+      const deNovo = await pool.query<{ id: string; situacao: string }>(
+        "select id, situacao from usuario where keycloak_id = $1",
         [sub],
       );
-      if (deNovo.rows[0]) return deNovo.rows[0].id;
+      if (deNovo.rows[0]) return idDeAdministradorAtivo(deNovo.rows[0]);
     }
     const tipo = await pool.query<{ tipo: string }>(
       "select tipo from usuario where lower(email) = $1",
@@ -164,6 +165,13 @@ async function garantirAdministrador(
     if (!nomeTipo) throw erro;
     throw new ErroHttp(409, `E-mail já cadastrado como ${nomeTipo}.`);
   }
+}
+
+function idDeAdministradorAtivo(usuario: { id: string; situacao: string }): string {
+  if (usuario.situacao === "bloqueado") {
+    throw new ErroHttp(403, "Esta conta está inativa.");
+  }
+  return usuario.id;
 }
 
 function ehUnico(erro: unknown): erro is { code: string; constraint?: string } {

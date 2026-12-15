@@ -19,5 +19,9 @@ export type {
   CboItem,
   CorpoProfissional,
   FichaProfissional,
+  ResumoProfissional,
   Resposta,
 } from "./profissionais";
+
+export { criarCampanha, listarCampanhas } from "./campanhas";
+export type { Campanha } from "./campanhas";
