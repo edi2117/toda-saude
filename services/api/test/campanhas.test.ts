@@ -263,6 +263,23 @@ test("campo de texto vazio não grava", async () => {
   }
 });
 
+test("descrição de 4000 caracteres com quebras CRLF é normalizada e salva", async () => {
+  const arquivos = arquivoFalso();
+  const descricao = "a\n".repeat(1999) + "aa";
+  const descricaoCrlf = descricao.replace(/\n/g, "\r\n");
+  try {
+    const campanha = await criarOk(arquivos, {
+      titulo: "Campanha com quebras de linha",
+      descricao: descricaoCrlf,
+    });
+    assert.equal(campanha.descricao, descricao);
+    const linha = await pool.query("select descricao from campanha where id = $1", [campanha.id]);
+    assert.equal(linha.rows[0].descricao, descricao);
+  } finally {
+    await limparCampanhas(criados.splice(0));
+  }
+});
+
 test("texto longo recusa", () => {
   const titulo = corpoCampanha.safeParse({ ...corpoBase, titulo: "a".repeat(121) });
   assert.equal(titulo.success, false);

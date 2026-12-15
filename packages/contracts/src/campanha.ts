@@ -8,6 +8,10 @@ function diaReal(valor: string) {
   return !Number.isNaN(data.getTime()) && data.toISOString().slice(0, 10) === valor;
 }
 
+function normalizarQuebras(valor: unknown) {
+  return typeof valor === "string" ? valor.replace(/\r\n?/g, "\n") : valor;
+}
+
 function dia(rotulo: string) {
   return z
     .string({ required_error: `Preencha ${rotulo}.`, invalid_type_error: `Preencha ${rotulo}.` })
@@ -20,7 +24,7 @@ export const corpoCampanha = z
   .object({
     titulo: texto("Título", 120),
     subtitulo: texto("Subtítulo", 160),
-    descricao: texto("Descrição", 4000),
+    descricao: z.preprocess(normalizarQuebras, texto("Descrição", 4000)),
     inicio: dia("Início"),
     fim: dia("Fim"),
     exibirNaWeb: z.enum(["true", "false"], {
