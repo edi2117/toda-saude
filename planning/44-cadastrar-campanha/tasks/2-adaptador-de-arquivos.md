@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `services/api/src/campanhas/arquivos.ts`, `services/api/src/campanhas/minio.ts`, `services/api/src/app.module.ts`, `services/api/src/main.ts`, `services/api/package.json`, `pnpm-lock.yaml`

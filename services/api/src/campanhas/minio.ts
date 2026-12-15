@@ -1,0 +1,53 @@
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import type { PortasArquivo } from "./arquivos.ts";
+
+const BALDE = "fotos";
+const PREFIXO = "campanha/";
+
+let cliente: S3Client | undefined;
+
+function exigirChaveDaCampanha(chave: string): void {
+  if (!chave.startsWith(PREFIXO)) {
+    throw new Error("Chave fora do prefixo campanha/.");
+  }
+}
+
+function clienteS3(): S3Client {
+  if (cliente) return cliente;
+  const endpoint = process.env.S3_ENDPOINT;
+  const accessKeyId = process.env.S3_ACCESS_KEY;
+  const secretAccessKey = process.env.S3_SECRET_KEY;
+  if (!endpoint || !accessKeyId || !secretAccessKey) {
+    throw new Error("Ambiente do S3 incompleto.");
+  }
+  cliente = new S3Client({
+    region: "us-east-1",
+    forcePathStyle: true,
+    endpoint,
+    credentials: { accessKeyId, secretAccessKey },
+  });
+  return cliente;
+}
+
+export function minioDaCampanha(): PortasArquivo {
+  return {
+    async guardar(entrada) {
+      exigirChaveDaCampanha(entrada.chave);
+      const s3 = clienteS3();
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: BALDE,
+          Key: entrada.chave,
+          Body: entrada.bytes,
+          ContentType: entrada.tipo,
+        }),
+      );
+    },
+
+    async apagar(entrada) {
+      exigirChaveDaCampanha(entrada.chave);
+      const s3 = clienteS3();
+      await s3.send(new DeleteObjectCommand({ Bucket: BALDE, Key: entrada.chave }));
+    },
+  };
+}
