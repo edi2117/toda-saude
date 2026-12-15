@@ -342,7 +342,7 @@ Há migration: `004_campanha.sql`, só `create table`. Não é destrutiva. Não 
 
 ## Rollback
 
-Parar a API. Reverter o código deste card. No banco: `drop table if exists campanha;` e `delete from schema_migracao where nome = '004_campanha.sql';`. No MinIO, remover o prefixo do card: `mc rm --recursive --force local/fotos/campanha/`, executado por quem autoriza o rollback — depois do drop, esses objetos ficam sem dono e guardam o EXIF original, então não sobrevivem ao rollback. Não dropar o balde `fotos` e não apagar `planos-de-parto/` nem `anexos/`. Não subir de novo este binário antes do delete na `schema_migracao`, porque o boot chama `migrar` e recriaria a tabela.
+Parar a API. Reverter o código deste card. No banco, na mesma transação: `drop table if exists campanha;` e `delete from schema_migracao where nome = '004_campanha.sql';`. No MinIO, remover o prefixo do card: `mc rm --recursive --force local/fotos/campanha/`, executado por quem autoriza o rollback — depois do drop, esses objetos ficam sem dono e guardam o EXIF original, então não sobrevivem ao rollback. Não dropar o balde `fotos` e não apagar `planos-de-parto/` nem `anexos/`. Subir de novo este binário depois do delete recria a tabela vazia, porque o boot chama `migrar` e lê `004_campanha.sql` como pendente; subir com o registro em `schema_migracao` e sem a tabela deixa `/campanhas` quebrado.
 
 ## Verificação pós-deploy
 
