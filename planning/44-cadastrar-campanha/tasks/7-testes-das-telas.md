@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 4
 Depende de: 5
 Toca: `apps/gestao/test/campanhas.test.ts`
