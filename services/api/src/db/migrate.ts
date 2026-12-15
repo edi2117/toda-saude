@@ -3,6 +3,8 @@ import path from "node:path";
 import type { Pool, PoolClient } from "pg";
 
 const VERSAO = "001_profissional.sql";
+const VERSAO_FICHA = "002_profissional_ficha.sql";
+const VERSAO_CADASTRO = "001_cadastro_acesso.sql";
 
 export function caminhoDoCsv(cwd = process.cwd()): string {
   return primeiroExistente(cwd, [
@@ -15,6 +17,20 @@ export function caminhoDoSql(cwd = process.cwd()): string {
   return primeiroExistente(cwd, [
     "services/api/db/001_profissional.sql",
     "db/001_profissional.sql",
+  ]);
+}
+
+export function caminhoDaFicha(cwd = process.cwd()): string {
+  return primeiroExistente(cwd, [
+    "services/api/db/002_profissional_ficha.sql",
+    "db/002_profissional_ficha.sql",
+  ]);
+}
+
+export function caminhoDoCadastro(cwd = process.cwd()): string {
+  return primeiroExistente(cwd, [
+    "services/api/migrations/001_cadastro_acesso.sql",
+    "migrations/001_cadastro_acesso.sql",
   ]);
 }
 
@@ -78,6 +94,17 @@ async function aplicarSePendente(
 }
 
 export async function migrar(pool: Pool, cwd = process.cwd()): Promise<void> {
+  await pool.query(
+    `create table if not exists schema_migracao (
+       nome text primary key,
+       aplicada_em timestamptz not null default now()
+     )`,
+  );
+
+  await aplicarSePendente(pool, VERSAO_CADASTRO, async (client) => {
+    await client.query(readFileSync(caminhoDoCadastro(cwd), "utf8"));
+  });
+
   await aplicarSePendente(pool, VERSAO, async (client) => {
     const linhas = lerCbo(readFileSync(caminhoDoCsv(cwd), "utf8"));
     if (linhas.length !== 83) {
@@ -92,9 +119,16 @@ export async function migrar(pool: Pool, cwd = process.cwd()): Promise<void> {
     }
   });
 
+  await aplicarSePendente(pool, VERSAO_FICHA, async (client) => {
+    await client.query(readFileSync(caminhoDaFicha(cwd), "utf8"));
+  });
+
   const diretorio = path.dirname(caminhoDoSql(cwd));
   const arquivos = readdirSync(diretorio)
-    .filter((nome) => nome.endsWith(".sql") && nome !== VERSAO)
+    .filter(
+      (nome) =>
+        nome.endsWith(".sql") && nome !== VERSAO && nome !== VERSAO_FICHA,
+    )
     .sort();
   for (const nome of arquivos) {
     const arquivo = path.join(diretorio, nome);
