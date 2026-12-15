@@ -1,26 +1,33 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { listarProfissionais, type ResumoProfissional } from "@todasaude/api-client";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardFooter } from "@/components/ui/card";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { esquecerToken } from "./sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "./acesso";
 import { rotuloSituacao } from "./formulario";
 
-function seloSituacao(situacao: string) {
-  const cores =
-    situacao === "convite_pendente"
-      ? { color: "#0369a1", background: "#e0f2fe" }
-      : situacao === "ativo"
-        ? { color: "#047857", background: "#d1fae5" }
-        : { color: "#334155", background: "#f1f5f9" };
-  return {
-    ...cores,
-    display: "inline-block",
-    padding: "2px 8px",
-    borderRadius: 999,
-    fontWeight: 700,
-  };
+const COLUNAS = ["Nome", "E-mail", "CBO", "Papel", "Conselho", "Unidade", "Situação"] as const;
+const TAMANHO_PAGINA = 20;
+
+const controle = {
+  width: "100%",
+  minHeight: 44,
+  background: "#fff",
+  border: "1px solid #cbd5e1",
+  borderRadius: 10,
+  padding: "10px 12px",
+  boxSizing: "border-box" as const,
+};
+
+function varianteSituacao(situacao: string) {
+  if (situacao === "ativo") return "success" as const;
+  if (situacao === "convite_pendente") return "info" as const;
+  return "default" as const;
 }
 
 export default function PaginaProfissionais() {
@@ -28,6 +35,12 @@ export default function PaginaProfissionais() {
   const [fichas, setFichas] = useState<ResumoProfissional[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
+  const [pagina, setPagina] = useState(1);
+  const [rascunho, setRascunho] = useState("");
+  const [aplicada, setAplicada] = useState<string | null>(null);
+  const [buscando, setBuscando] = useState(false);
+  const lista = useRef<HTMLDivElement>(null);
+  const consulta = useRef(0);
 
   useEffect(() => {
     if (sessao.estado !== "token") return;
@@ -51,52 +64,152 @@ export default function PaginaProfissionais() {
     };
   }, [sessao]);
 
-  if (sessao.estado === "falha") return <p>Sessão inválida.</p>;
-  if (negado) return <p>{SEM_PERMISSAO}</p>;
+  const total = fichas?.length ?? 0;
+  const paginas = Math.max(1, Math.ceil(total / TAMANHO_PAGINA));
+  const atual = Math.min(pagina, paginas);
+  const inicio = (atual - 1) * TAMANHO_PAGINA;
+  const fatia = fichas?.slice(inicio, inicio + TAMANHO_PAGINA) ?? [];
+
+  function irPara(proxima: number) {
+    const destino = Math.min(Math.max(proxima, 1), paginas);
+    setPagina(destino);
+    if (lista.current) lista.current.scrollTop = 0;
+  }
+
+  async function buscar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (buscando || sessao.estado !== "token") return;
+    const token = sessao.token;
+    const termo = rascunho.trim();
+    const anterior = aplicada;
+    const minha = ++consulta.current;
+    setAplicada(termo);
+    setPagina(1);
+    setBuscando(true);
+    if (lista.current) lista.current.scrollTop = 0;
+    const resposta = await listarProfissionais(urlDaApiPublica(), token, termo);
+    if (minha !== consulta.current) return;
+    setBuscando(false);
+    if (!resposta.ok) {
+      setAplicada(anterior);
+      setErro("Não foi possível buscar. A lista abaixo é a da consulta anterior.");
+      return;
+    }
+    setFichas(resposta.corpo);
+    setErro(null);
+  }
+
+  if (sessao.estado === "falha") return <p className="text-destructive" role="alert">Sessão inválida.</p>;
+  if (negado) return <p className="text-destructive" role="alert">{SEM_PERMISSAO}</p>;
   if (sessao.estado !== "token" || fichas === null) {
-    if (erro) return <p>{erro}</p>;
-    return <p>Consultando a API…</p>;
+    if (erro) return <p className="text-destructive" role="alert">{erro}</p>;
+    return <p className="text-muted-foreground">Consultando a API…</p>;
   }
 
   return (
     <>
-      <div className="person">
-        <h1>Profissionais</h1>
-        <Link className="btn primary" href="/cadastros/profissionais/novo">Novo profissional</Link>
+      <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
+        <h1 className="text-3xl font-semibold tracking-tight text-foreground">Profissionais</h1>
+        <Button asChild size="lg">
+          <Link href="/cadastros/profissionais/novo">Novo profissional</Link>
+        </Button>
       </div>
-      <div className="panel">
-        {erro ? <p>{erro}</p> : null}
-        <table>
-          <thead>
-            <tr>
-              <th>Nome</th>
-              <th>E-mail</th>
-              <th>CBO</th>
-              <th>Papel</th>
-              <th>Conselho</th>
-              <th>Unidade</th>
-              <th>Situação</th>
-            </tr>
-          </thead>
-          <tbody>
-            {fichas.map((ficha) => (
-              <tr key={ficha.id}>
-                <td>
-                  <Link href={`/cadastros/profissionais/${ficha.id}`}>{ficha.nome}</Link>
-                </td>
-                <td>{ficha.email}</td>
-                <td>{ficha.cbo}</td>
-                <td>{ficha.papel}</td>
-                <td>{ficha.conselho}</td>
-                <td>{ficha.unidade}</td>
-                <td>
-                  <span style={seloSituacao(ficha.situacao)}>{rotuloSituacao(ficha.situacao)}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <form onSubmit={buscar} className="flex shrink-0 flex-wrap items-end gap-3 px-4 pt-4">
+          <div className="flex w-64 max-w-full flex-col gap-1">
+            <label htmlFor="busca" className="text-sm font-medium text-foreground">
+              Busca
+            </label>
+            <input
+              id="busca"
+              name="q"
+              autoComplete="off"
+              maxLength={200}
+              placeholder="Nome, CPF, unidade ou papel"
+              style={controle}
+              value={rascunho}
+              onChange={(evento) => setRascunho(evento.target.value)}
+            />
+          </div>
+          <p className="text-sm text-muted-foreground">Papel: medicina, enfermagem, odontologia ou apoio.</p>
+          <Button type="submit" disabled={buscando}>
+            Buscar
+          </Button>
+        </form>
+        {aplicada ? (
+          <p className="shrink-0 px-4 pt-2 text-sm text-muted-foreground">Resultados para “{aplicada}”.</p>
+        ) : null}
+        {erro ? <p className="shrink-0 px-4 pt-4 text-sm text-destructive" role="alert">{erro}</p> : null}
+        <div ref={lista} className="min-h-0 min-w-0 flex-1 overflow-auto">
+          <Table className="w-max min-w-full">
+            <TableCaption>Lista de profissionais</TableCaption>
+            <TableHeader>
+              <TableRow>
+                {COLUNAS.map((coluna) => (
+                  <TableHead key={coluna} scope="col">{coluna}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {fatia.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={COLUNAS.length} className="py-8 text-muted-foreground">
+                    {aplicada ? "Nenhum profissional encontrado." : "Nenhum profissional cadastrado."}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                fatia.map((ficha) => (
+                  <TableRow key={ficha.id}>
+                    <TableCell>
+                      <Link
+                        href={`/cadastros/profissionais/${ficha.id}`}
+                        className="font-semibold text-primary underline-offset-4 hover:underline"
+                      >
+                        {ficha.nome}
+                      </Link>
+                    </TableCell>
+                    <TableCell>{ficha.email}</TableCell>
+                    <TableCell>{ficha.cbo}</TableCell>
+                    <TableCell>{ficha.papel}</TableCell>
+                    <TableCell>{ficha.conselho}</TableCell>
+                    <TableCell>{ficha.unidade}</TableCell>
+                    <TableCell>
+                      <Badge variant={varianteSituacao(ficha.situacao)}>{rotuloSituacao(ficha.situacao)}</Badge>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+        {total > 0 ? (
+          <CardFooter className="shrink-0 justify-between gap-3 border-t border-border px-4 py-3">
+            <p className="text-sm text-muted-foreground">
+              {inicio + 1}–{inicio + fatia.length} de {total}
+            </p>
+            <nav aria-label="Paginação" className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={atual === 1} onClick={() => irPara(atual - 1)}>
+                Anterior
+              </Button>
+              {Array.from({ length: paginas }, (_, indice) => indice + 1).map((numero) => (
+                <Button
+                  key={numero}
+                  type="button"
+                  variant={numero === atual ? "default" : "outline"}
+                  size="sm"
+                  aria-current={numero === atual ? "page" : undefined}
+                  onClick={() => irPara(numero)}
+                >
+                  {numero}
+                </Button>
+              ))}
+              <Button type="button" variant="outline" size="sm" disabled={atual === paginas} onClick={() => irPara(atual + 1)}>
+                Próxima
+              </Button>
+            </nav>
+          </CardFooter>
+        ) : null}
+      </Card>
     </>
   );
 }

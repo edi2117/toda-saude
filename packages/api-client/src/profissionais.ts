@@ -109,8 +109,10 @@ async function pedir<T>(
   return { ok: true, status: resposta.status, corpo: json as T };
 }
 
-export function listarProfissionais(base: string, token: string) {
-  return pedir<ResumoProfissional[]>(base, "/profissionais", token);
+export function listarProfissionais(base: string, token: string, busca?: string) {
+  const termo = busca?.trim() ?? "";
+  const caminho = termo ? `/profissionais?q=${encodeURIComponent(termo)}` : "/profissionais";
+  return pedir<ResumoProfissional[]>(base, caminho, token);
 }
 
 export function obterProfissional(base: string, token: string, id: string) {

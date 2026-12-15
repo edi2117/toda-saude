@@ -107,9 +107,36 @@ const FICHA = `
 export async function listarProfissionais(
   autorizacao: string | undefined,
   deps: Dependencias,
+  busca?: unknown,
 ): Promise<Resumo[]> {
   await exigirGestao(autorizacao, deps);
-  const linhas = await deps.pool.query<Linha>(`${RESUMO} order by u.nome, p.id`);
+  if (busca !== undefined && typeof busca !== "string") {
+    throw new ErroHttp(400, "Busca inválida.");
+  }
+  const texto = (busca ?? "").normalize("NFC").trim();
+  if (texto.length > 200) {
+    throw new ErroHttp(400, "Busca aceita no máximo 200 caracteres.");
+  }
+  if (texto === "") {
+    const linhas = await deps.pool.query<Linha>(`${RESUMO} order by u.nome, p.id`);
+    return linhas.rows.map(resumoDe);
+  }
+  const digitos = texto.replace(/[.\- ]/g, "");
+  if (/^\d{3,}$/.test(digitos)) {
+    const linhas = await deps.pool.query<Linha>(
+      `${RESUMO} where p.cpf like '%' || $1 || '%' order by u.nome, p.id`,
+      [digitos],
+    );
+    return linhas.rows.map(resumoDe);
+  }
+  const trecho = texto.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+  const dobra = (coluna: string) =>
+    `translate(lower(normalize(${coluna}, NFC)), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')` +
+    ` like '%' || translate(lower(normalize($1, NFC)), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn') || '%' escape '\\'`;
+  const linhas = await deps.pool.query<Linha>(
+    `${RESUMO} where ${dobra("u.nome")} or ${dobra("p.unidade")} or ${dobra("p.papel")} order by u.nome, p.id`,
+    [trecho],
+  );
   return linhas.rows.map(resumoDe);
 }
 
