@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { Logger } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
 import { type Dependencias, exigirGestao } from "../auth/guard.ts";
@@ -50,6 +51,11 @@ export function carregarCorpoCampanha(diretorio: string): Promise<EsquemaCorpoCa
   return importarModulo(pathToFileURL(arquivo).href).then(
     (modulo) => modulo.corpoCampanha,
   );
+}
+
+function resumirErro(erro: unknown): string {
+  const falha = erro as { name?: string; message?: string } | null | undefined;
+  return `${falha?.name ?? "Error"}: ${falha?.message ?? "sem detalhe"}`;
 }
 
 function tipoDaImagem(bytes: Buffer): { tipo: string; ext: string } | null {
@@ -146,7 +152,8 @@ export async function criarCampanha(
         bytes: arquivo.bytes,
         tipo: arquivo.tipo,
       });
-    } catch {
+    } catch (erro) {
+      Logger.error(`campanha ${id}: falha ao guardar imagem: ${resumirErro(erro)}`);
       throw new ErroHttp(503, "Não foi possível guardar a imagem.");
     }
     chave = destino;
@@ -181,7 +188,8 @@ export async function criarCampanha(
     );
     commitTentado = true;
     await cliente.query("commit");
-  } catch {
+  } catch (erro) {
+    Logger.error(`campanha ${id}: falha ao cadastrar: ${resumirErro(erro)}`);
     if (cliente !== null) {
       try {
         await cliente.query("rollback");
@@ -198,7 +206,10 @@ export async function criarCampanha(
             [id],
           );
           apagar = (existente.rowCount ?? 0) === 0;
-        } catch {
+        } catch (erroConsulta) {
+          Logger.error(
+            `campanha ${id}: consulta após commit incerto falhou: ${resumirErro(erroConsulta)}`,
+          );
           // resultado do commit é incerto: manter o objeto é melhor que quebrar a linha
           apagar = false;
         }
@@ -206,7 +217,10 @@ export async function criarCampanha(
       if (apagar) {
         try {
           await deps.arquivos.apagar({ chave });
-        } catch {
+        } catch (erroApagar) {
+          Logger.error(
+            `campanha ${id}: falha ao apagar imagem ${chave}: ${resumirErro(erroApagar)}`,
+          );
           // falha do apagar não muda a resposta
         }
       }
