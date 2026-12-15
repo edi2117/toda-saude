@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 3
 Depende de: 3, 4
 Toca: `apps/gestao/app/cadastros/campanhas/page.tsx`, `apps/gestao/app/cadastros/campanhas/novo/page.tsx`
