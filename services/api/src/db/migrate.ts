@@ -85,13 +85,32 @@ async function aplicarSePendente(
   }
 }
 
+async function garantirSchemaMigracao(pool: Pool): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(915002)");
+    await client.query(
+      `create table if not exists schema_migracao (
+         nome text primary key,
+         aplicada_em timestamptz not null default now()
+       )`,
+    );
+    await client.query("commit");
+  } catch (erro) {
+    try {
+      await client.query("rollback");
+    } catch {
+      // a transação já foi desfeita
+    }
+    throw erro;
+  } finally {
+    client.release();
+  }
+}
+
 export async function migrar(pool: Pool, cwd = process.cwd()): Promise<void> {
-  await pool.query(
-    `create table if not exists schema_migracao (
-       nome text primary key,
-       aplicada_em timestamptz not null default now()
-     )`,
-  );
+  await garantirSchemaMigracao(pool);
 
   await aplicarSePendente(pool, VERSAO_CADASTRO, async (client) => {
     await client.query(readFileSync(caminhoDoCadastro(cwd), "utf8"));
