@@ -1,0 +1,772 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import path from "node:path";
+import { test, before, after } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { NestFactory } from "@nestjs/core";
+import { corpoCampanha } from "../../../packages/contracts/src/campanha.ts";
+import { ErroHttp } from "../src/auth/erro.ts";
+import type { IdentidadeToken, PortasKeycloak } from "../src/auth/portas.ts";
+import type { PortasArquivo } from "../src/campanhas/arquivos.ts";
+import { criarCampanha, listarCampanhas } from "../src/campanhas/campanhas.service.ts";
+import { minioDaCampanha } from "../src/campanhas/minio.ts";
+import { criarPool } from "../src/db/pool.ts";
+import { migrar } from "../src/db/migrate.ts";
+
+const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+function urlDoTeste() {
+  return (
+    process.env.DATABASE_URL ?? "postgresql://todasaude:todasaude@postgres:5432/todasaude"
+  ).replace("@postgres:", "@127.0.0.1:");
+}
+
+const pool = criarPool(urlDoTeste());
+const criados: string[] = [];
+
+const corpoBase = {
+  titulo: "Campanha de exemplo",
+  subtitulo: "Subtítulo da campanha",
+  descricao: "Descrição da campanha de exemplo.",
+  inicio: "2026-12-01",
+  fim: "2026-12-31",
+  exibirNaWeb: "false",
+};
+
+const tokens = new Map<string, IdentidadeToken>();
+const portas: PortasKeycloak = {
+  async verificarToken(token) {
+    return tokens.get(token) ?? null;
+  },
+  async lerUsuario() {
+    throw new Error("admin indisponível");
+  },
+  async criarUsuario() {
+    throw new Error("não usado");
+  },
+  async apagarUsuario() {
+    throw new Error("não usado");
+  },
+  async atualizarLogin() {
+    throw new Error("não usado");
+  },
+  async definirSenhaTemporaria() {
+    throw new Error("não usado");
+  },
+  async lerAcoesRequeridas() {
+    return [];
+  },
+};
+
+type ArquivoFalso = {
+  arquivos: PortasArquivo;
+  guardados: Map<string, { bytes: Buffer; tipo: string }>;
+  guardadas: { chave: string; bytes: Buffer; tipo: string }[];
+  apagadas: string[];
+  falharGuardar: boolean;
+  falharApagar: boolean;
+};
+
+function arquivoFalso(): ArquivoFalso {
+  const falso: ArquivoFalso = {
+    guardados: new Map(),
+    guardadas: [],
+    apagadas: [],
+    falharGuardar: false,
+    falharApagar: false,
+    arquivos: {
+      async guardar(entrada) {
+        if (falso.falharGuardar) throw new Error("minio fora");
+        falso.guardadas.push(entrada);
+        falso.guardados.set(entrada.chave, { bytes: entrada.bytes, tipo: entrada.tipo });
+      },
+      async apagar(entrada) {
+        falso.apagadas.push(entrada.chave);
+        if (falso.falharApagar) throw new Error("falha ao apagar");
+        falso.guardados.delete(entrada.chave);
+      },
+    },
+  };
+  return falso;
+}
+
+function deps(arquivos: ArquivoFalso, poolUsado: typeof pool = pool) {
+  return { pool: poolUsado, portas, arquivos: arquivos.arquivos };
+}
+
+async function esperarErro(fn: () => Promise<unknown>): Promise<{ status: number; mensagem: string }> {
+  try {
+    await fn();
+  } catch (erro) {
+    if (erro instanceof ErroHttp) {
+      return { status: erro.status, mensagem: erro.message };
+    }
+    throw erro;
+  }
+  assert.fail("esperava ErroHttp");
+}
+
+async function contarCampanhas() {
+  const resposta = await pool.query("select count(*)::int as n from campanha");
+  return Number(resposta.rows[0].n);
+}
+
+async function limparCampanhas(ids: string[]) {
+  if (ids.length === 0) return;
+  await pool.query(
+    "delete from auditoria where ficha = 'campanha' and ficha_id = any($1::uuid[])",
+    [ids],
+  );
+  await pool.query("delete from campanha where id = any($1::uuid[])", [ids]);
+}
+
+async function criarOk(
+  arquivos: ArquivoFalso,
+  campos: Record<string, unknown> = {},
+  opcoes: { imagem?: Buffer & { mimetype?: string }; mimetype?: string; poolUsado?: typeof pool } = {},
+) {
+  const imagem = opcoes.imagem
+    ? { buffer: opcoes.imagem, mimetype: opcoes.mimetype ?? "image/jpeg" }
+    : undefined;
+  const campanha = await criarCampanha(
+    { autorizacao: "Bearer gestao", corpo: { ...corpoBase, ...campos }, imagem },
+    deps(arquivos, opcoes.poolUsado ?? pool),
+    corpoCampanha,
+  );
+  criados.push(campanha.id);
+  return campanha;
+}
+
+before(async () => {
+  const tabelas = await pool.query(
+    `select to_regclass('public.schema_migracao') as migracao,
+            to_regclass('public.usuario') as usuario`,
+  );
+  if (!tabelas.rows[0]?.migracao || !tabelas.rows[0]?.usuario) {
+    throw new Error(
+      "Pré-requisito ausente: schema_migracao/usuario. Aplique o card #24 (001_cadastro_acesso.sql) antes de rodar os testes da campanha.",
+    );
+  }
+  tokens.set("gestao", {
+    sub: "teste-campanha-gestao",
+    email: "gestao.campanha@todasaude.local",
+    name: "Gestão Campanha",
+    realmRoles: ["gestao"],
+  });
+  tokens.set("medicina", {
+    sub: "teste-campanha-medicina",
+    email: "medico.campanha@todasaude.local",
+    name: "Médico Campanha",
+    realmRoles: ["medicina"],
+  });
+  await migrar(pool);
+});
+
+after(async () => {
+  await limparCampanhas(criados.splice(0));
+  await pool.query(
+    "delete from auditoria where autor_id in (select id from usuario where keycloak_id like 'teste-campanha-%')",
+  );
+  await pool.query("delete from usuario where keycloak_id like 'teste-campanha-%'");
+  await pool.end();
+});
+
+test("salva sem imagem e a lista mostra o título", async () => {
+  const arquivos = arquivoFalso();
+  try {
+    const campanha = await criarOk(arquivos, { titulo: "Campanha sem folder" });
+    assert.equal(campanha.temImagem, false);
+    assert.equal(campanha.exibirNaWeb, false);
+    assert.equal(arquivos.guardadas.length, 0);
+
+    const linha = await pool.query(
+      "select imagem_chave, exibir_na_web from campanha where id = $1",
+      [campanha.id],
+    );
+    assert.equal(linha.rows[0].imagem_chave, null);
+    assert.equal(linha.rows[0].exibir_na_web, false);
+
+    const lista = await listarCampanhas("Bearer gestao", deps(arquivos));
+    const item = lista.find((c) => c.id === campanha.id) as unknown as Record<string, unknown>;
+    assert.ok(item);
+    assert.equal(item.titulo, "Campanha sem folder");
+    assert.equal(item.subtitulo, corpoBase.subtitulo);
+    assert.equal(item.inicio, corpoBase.inicio);
+    assert.equal(item.fim, corpoBase.fim);
+    assert.equal(item.descricao, corpoBase.descricao);
+    assert.equal(item.exibirNaWeb, false);
+    assert.equal(item.temImagem, false);
+    assert.equal("imagem_chave" in item, false);
+  } finally {
+    await limparCampanhas(criados.splice(0));
+  }
+});
+
+test("exibir na web sem imagem não grava", async () => {
+  const arquivos = arquivoFalso();
+  const antes = await contarCampanhas();
+  try {
+    const erro = await esperarErro(() =>
+      criarCampanha(
+        {
+          autorizacao: "Bearer gestao",
+          corpo: { ...corpoBase, exibirNaWeb: "true" },
+        },
+        deps(arquivos),
+        corpoCampanha,
+      ),
+    );
+    assert.equal(erro.status, 400);
+    assert.equal(erro.mensagem, "Para exibir na web, a imagem do folder é obrigatória.");
+    assert.equal(arquivos.guardadas.length, 0);
+    assert.equal(await contarCampanhas(), antes);
+  } finally {
+    await limparCampanhas(criados.splice(0));
+  }
+});
+
+test("campo de texto vazio não grava", async () => {
+  const arquivos = arquivoFalso();
+  const antes = await contarCampanhas();
+  try {
+    const titulo = await esperarErro(() =>
+      criarCampanha(
+        { autorizacao: "Bearer gestao", corpo: { ...corpoBase, titulo: "   " } },
+        deps(arquivos),
+        corpoCampanha,
+      ),
+    );
+    assert.equal(titulo.status, 400);
+    assert.equal(titulo.mensagem, "Preencha Título.");
+
+    const descricao = await esperarErro(() =>
+      criarCampanha(
+        { autorizacao: "Bearer gestao", corpo: { ...corpoBase, descricao: "" } },
+        deps(arquivos),
+        corpoCampanha,
+      ),
+    );
+    assert.equal(descricao.status, 400);
+    assert.equal(descricao.mensagem, "Preencha Descrição.");
+    assert.equal(await contarCampanhas(), antes);
+  } finally {
+    await limparCampanhas(criados.splice(0));
+  }
+});
+
+test("texto longo recusa", () => {
+  const titulo = corpoCampanha.safeParse({ ...corpoBase, titulo: "a".repeat(121) });
+  assert.equal(titulo.success, false);
+  if (!titulo.success) {
+    assert.equal(titulo.error.issues[0]?.message, "Título aceita no máximo 120 caracteres.");
+  }
+  const subtitulo = corpoCampanha.safeParse({ ...corpoBase, subtitulo: "b".repeat(161) });
+  assert.equal(subtitulo.success, false);
+  if (!subtitulo.success) {
+    assert.equal(subtitulo.error.issues[0]?.message, "Subtítulo aceita no máximo 160 caracteres.");
+  }
+});
+
+test("fim no mesmo dia recusa e fim anterior recusa; início no passado salva", async () => {
+  const arquivos = arquivoFalso();
+  try {
+    for (const fim of ["2026-12-01", "2026-11-30"]) {
+      const erro = await esperarErro(() =>
+        criarCampanha(
+          { autorizacao: "Bearer gestao", corpo: { ...corpoBase, inicio: "2026-12-01", fim } },
+          deps(arquivos),
+          corpoCampanha,
+        ),
+      );
+      assert.equal(erro.status, 400, fim);
+      assert.equal(erro.mensagem, "A data de fim tem que ser depois da data de início.");
+    }
+
+    const passado = await criarOk(arquivos, { inicio: "2020-01-01", fim: "2020-01-02" });
+    assert.equal(passado.inicio, "2020-01-01");
+    assert.equal(passado.fim, "2020-01-02");
+  } finally {
+    await limparCampanhas(criados.splice(0));
+  }
+});
+
+test("data vazia e data inválida nomeiam o campo", async () => {
+  const arquivos = arquivoFalso();
+  const casos: [Record<string, string>, string][] = [
+    [{ inicio: "" }, "Preencha Início."],
+    [{ fim: "" }, "Preencha Fim."],
+    [{ inicio: "2026-02-30" }, "Início inválido."],
+    [{ fim: "30/02/2026" }, "Fim inválido."],
+  ];
+  for (const [campos, mensagem] of casos) {
+    const erro = await esperarErro(() =>
+      criarCampanha(
+        { autorizacao: "Bearer gestao", corpo: { ...corpoBase, ...campos } },
+        deps(arquivos),
+        corpoCampanha,
+      ),
+    );
+    assert.equal(erro.status, 400, JSON.stringify(campos));
+    assert.equal(erro.mensagem, mensagem);
+  }
+});
+
+test("exibir na web ausente recusa", async () => {
+  const arquivos = arquivoFalso();
+  const { exibirNaWeb: _ignorado, ...semExibir } = corpoBase;
+  const erro = await esperarErro(() =>
+    criarCampanha(
+      { autorizacao: "Bearer gestao", corpo: semExibir },
+      deps(arquivos),
+      corpoCampanha,
+    ),
+  );
+  assert.equal(erro.status, 400);
+  assert.equal(erro.mensagem, "Informe se a campanha aparece na web.");
+});
+
+test("imagem grande demais recusa sem chamar o balde", async () => {
+  const arquivos = arquivoFalso();
+  const antes = await contarCampanhas();
+  const bytes = Buffer.alloc(5_000_001, 0);
+  bytes[0] = 0xff;
+  bytes[1] = 0xd8;
+  bytes[2] = 0xff;
+  const erro = await esperarErro(() =>
+    criarCampanha(
+      { autorizacao: "Bearer gestao", corpo: { ...corpoBase, exibirNaWeb: "true" }, imagem: { buffer: bytes } },
+      deps(arquivos),
+      corpoCampanha,
+    ),
+  );
+  assert.equal(erro.status, 400);
+  assert.equal(erro.mensagem, "A imagem aceita no máximo 5 MB.");
+  assert.equal(arquivos.guardadas.length, 0);
+  assert.equal(await contarCampanhas(), antes);
+});
+
+test("imagem que não é imagem recusa", async () => {
+  const arquivos = arquivoFalso();
+  const casos = [
+    Buffer.alloc(0),
+    Buffer.from([0x47, 0x49, 0x46, 0x38]),
+    Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+  ];
+  for (const bytes of casos) {
+    const erro = await esperarErro(() =>
+      criarCampanha(
+        {
+          autorizacao: "Bearer gestao",
+          corpo: { ...corpoBase, exibirNaWeb: "true" },
+          imagem: { buffer: bytes },
+        },
+        deps(arquivos),
+        corpoCampanha,
+      ),
+    );
+    assert.equal(erro.status, 400);
+    // A ordem do passo 4 da spec da API manda buffer vazio para a mensagem de tamanho.
+    const esperada =
+      bytes.length === 0
+        ? "A imagem aceita no máximo 5 MB."
+        : "A imagem tem que ser JPEG, PNG ou WebP.";
+    assert.equal(erro.mensagem, esperada);
+  }
+  assert.equal(arquivos.guardadas.length, 0);
+});
+
+test("imagem válida grava a chave do tipo detectado", async () => {
+  const arquivos = arquivoFalso();
+  try {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    const webp = Buffer.from([
+      0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x00,
+    ]);
+    const jpegGrande = Buffer.alloc(5_000_000, 0);
+    jpegGrande[0] = 0xff;
+    jpegGrande[1] = 0xd8;
+    jpegGrande[2] = 0xff;
+
+    const casos: { bytes: Buffer; ext: string; tipo: string; mimetype?: string }[] = [
+      { bytes: jpeg, ext: "jpg", tipo: "image/jpeg" },
+      { bytes: png, ext: "png", tipo: "image/png" },
+      { bytes: webp, ext: "webp", tipo: "image/webp" },
+      { bytes: jpegGrande, ext: "jpg", tipo: "image/jpeg" },
+      { bytes: jpeg, ext: "jpg", tipo: "image/jpeg", mimetype: "image/png" },
+    ];
+
+    for (const caso of casos) {
+      const imagem = Object.assign(caso.bytes, { mimetype: caso.mimetype ?? caso.tipo });
+      const campanha = await criarOk(
+        arquivos,
+        { exibirNaWeb: "true" },
+        { imagem: imagem as unknown as Buffer },
+      );
+      const ultima = arquivos.guardadas.at(-1);
+      assert.ok(ultima, caso.ext);
+      assert.equal(ultima.chave.startsWith(`campanha/${campanha.id}/`), true);
+      assert.equal(ultima.chave.endsWith(`.${caso.ext}`), true);
+      assert.equal(ultima.tipo, caso.tipo);
+      assert.equal(ultima.bytes.length, caso.bytes.length);
+      const guardado = arquivos.guardados.get(ultima.chave);
+      assert.equal(guardado?.tipo, caso.tipo);
+      const linha = await pool.query("select imagem_chave from campanha where id = $1", [campanha.id]);
+      assert.equal(linha.rows[0].imagem_chave, ultima.chave);
+    }
+  } finally {
+    await limparCampanhas(criados.splice(0));
+  }
+});
+
+test("imagem com exibir desmarcado grava", async () => {
+  const arquivos = arquivoFalso();
+  try {
+    const campanha = await criarOk(
+      arquivos,
+      { exibirNaWeb: "false" },
+      { imagem: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+    );
+    assert.equal(arquivos.guardadas.length, 1);
+    assert.equal(campanha.exibirNaWeb, false);
+    assert.equal(campanha.temImagem, true);
+    const linha = await pool.query("select exibir_na_web from campanha where id = $1", [campanha.id]);
+    assert.equal(linha.rows[0].exibir_na_web, false);
+    const lista = await listarCampanhas("Bearer gestao", deps(arquivos));
+    const item = lista.find((c) => c.id === campanha.id);
+    assert.equal(item?.temImagem, true);
+  } finally {
+    await limparCampanhas(criados.splice(0));
+  }
+});
+
+test("minio fora não grava", async () => {
+  const arquivos = arquivoFalso();
+  arquivos.falharGuardar = true;
+  const antes = await contarCampanhas();
+  const erro = await esperarErro(() =>
+    criarCampanha(
+      {
+        autorizacao: "Bearer gestao",
+        corpo: { ...corpoBase, exibirNaWeb: "true" },
+        imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+      },
+      deps(arquivos),
+      corpoCampanha,
+    ),
+  );
+  assert.equal(erro.status, 503);
+  assert.equal(erro.mensagem, "Não foi possível guardar a imagem.");
+  assert.equal(await contarCampanhas(), antes);
+});
+
+test("commit falho apaga o objeto", async () => {
+  const arquivos = arquivoFalso();
+  const poolComFalha = {
+    query: (...args: unknown[]) => (pool.query as (...a: unknown[]) => unknown)(...args),
+    connect: async () => {
+      const cliente = await pool.connect();
+      return {
+        query: async (sql: string, params?: unknown[]) => {
+          if (sql.includes("insert into campanha")) throw new Error("falha de banco");
+          return cliente.query(sql, params);
+        },
+        release: () => cliente.release(),
+      };
+    },
+  } as unknown as typeof pool;
+
+  const antesCampanhas = await contarCampanhas();
+  const antesAuditoria = await pool.query(
+    "select count(*)::int as n from auditoria where ficha = 'campanha'",
+  );
+  const erro = await esperarErro(() =>
+    criarCampanha(
+      {
+        autorizacao: "Bearer gestao",
+        corpo: { ...corpoBase, titulo: "Campanha que não commita", exibirNaWeb: "true" },
+        imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+      },
+      deps(arquivos, poolComFalha),
+      corpoCampanha,
+    ),
+  );
+  assert.equal(erro.status, 503);
+  assert.equal(erro.mensagem, "Não foi possível cadastrar a campanha.");
+  assert.equal(arquivos.guardadas.length, 1);
+  assert.deepEqual(arquivos.apagadas, [arquivos.guardadas[0].chave]);
+  assert.equal(await contarCampanhas(), antesCampanhas);
+  const depoisAuditoria = await pool.query(
+    "select count(*)::int as n from auditoria where ficha = 'campanha'",
+  );
+  assert.equal(Number(depoisAuditoria.rows[0].n), Number(antesAuditoria.rows[0].n));
+
+  arquivos.falharApagar = true;
+  const erroAoSair = await esperarErro(() =>
+    criarCampanha(
+      {
+        autorizacao: "Bearer gestao",
+        corpo: { ...corpoBase, titulo: "Campanha que não commita 2", exibirNaWeb: "true" },
+        imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+      },
+      deps(arquivos, poolComFalha),
+      corpoCampanha,
+    ),
+  );
+  assert.equal(erroAoSair.status, 503);
+  assert.equal(erroAoSair.mensagem, "Não foi possível cadastrar a campanha.");
+  assert.equal(arquivos.apagadas.length, 2);
+  assert.equal(await contarCampanhas(), antesCampanhas);
+});
+
+test("outro papel não cadastra e não lista", async () => {
+  const arquivos = arquivoFalso();
+  const antes = await contarCampanhas();
+  const cadastro = await esperarErro(() =>
+    criarCampanha(
+      {
+        autorizacao: "Bearer medicina",
+        corpo: { ...corpoBase, exibirNaWeb: "true" },
+        imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+      },
+      deps(arquivos),
+      corpoCampanha,
+    ),
+  );
+  assert.equal(cadastro.status, 403);
+  assert.equal(cadastro.mensagem, "Sem permissão para cadastrar campanha.");
+  assert.equal(arquivos.guardadas.length, 0);
+  assert.equal(await contarCampanhas(), antes);
+
+  const lista = await esperarErro(() => listarCampanhas("Bearer medicina", deps(arquivos)));
+  assert.equal(lista.status, 403);
+  assert.equal(lista.mensagem, "Sem permissão para cadastrar campanha.");
+});
+
+test("sem token não cadastra e não lista", async () => {
+  const arquivos = arquivoFalso();
+  const cadastro = await esperarErro(() =>
+    criarCampanha(
+      {
+        corpo: { ...corpoBase, exibirNaWeb: "true" },
+        imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+      },
+      deps(arquivos),
+      corpoCampanha,
+    ),
+  );
+  assert.equal(cadastro.status, 401);
+  assert.equal(cadastro.mensagem, "Sessão inválida.");
+  assert.equal(arquivos.guardadas.length, 0);
+
+  const lista = await esperarErro(() => listarCampanhas(undefined, deps(arquivos)));
+  assert.equal(lista.status, 401);
+  assert.equal(lista.mensagem, "Sessão inválida.");
+});
+
+test("auditoria nasce na mesma transação", async () => {
+  const arquivos = arquivoFalso();
+  try {
+    const campanha = await criarOk(arquivos, { titulo: "Campanha auditada" });
+    const auditoria = await pool.query(
+      `select acao, campo, valor_anterior, valor_novo, autor_id, ficha
+       from auditoria where ficha = 'campanha' and ficha_id = $1`,
+      [campanha.id],
+    );
+    assert.equal(auditoria.rowCount, 1);
+    assert.equal(auditoria.rows[0].acao, "criar");
+    assert.equal(auditoria.rows[0].campo, null);
+    assert.equal(auditoria.rows[0].valor_anterior, null);
+    assert.equal(auditoria.rows[0].valor_novo, null);
+    const autor = await pool.query("select id from usuario where keycloak_id = 'teste-campanha-gestao'");
+    assert.equal(auditoria.rows[0].autor_id, autor.rows[0].id);
+  } finally {
+    await limparCampanhas(criados.splice(0));
+  }
+});
+
+test("migrar duas vezes não reaplica o 001", async () => {
+  const antes = await pool.query(
+    `select
+       (select count(*)::int from cbo) as cbos,
+       (select count(*)::int from profissional) as profissionais,
+       (select count(*)::int from schema_migracao) as migracoes`,
+  );
+  await migrar(pool);
+  const depois = await pool.query(
+    `select
+       (select count(*)::int from cbo) as cbos,
+       (select count(*)::int from profissional) as profissionais,
+       (select count(*)::int from schema_migracao) as migracoes`,
+  );
+  assert.deepEqual(depois.rows[0], antes.rows[0]);
+  const nomes = await pool.query(
+    "select nome, count(*)::int as n from schema_migracao group by nome having count(*) > 1",
+  );
+  assert.equal(nomes.rowCount, 0);
+  const duplicados = await pool.query(
+    "select count(*)::int as n from (select distinct nome from schema_migracao) d",
+  );
+  assert.equal(Number(duplicados.rows[0].n), Number(depois.rows[0].migracoes));
+  const versoes = await pool.query(
+    "select count(*)::int as n from schema_migracao where nome in ('001_profissional.sql', '004_campanha.sql')",
+  );
+  assert.equal(Number(versoes.rows[0].n), 2);
+});
+
+test("adaptador recusa chave fora de campanha/", async () => {
+  const vistos: { metodo?: string; url?: string }[] = [];
+  const servidor: Server = createServer(async (req, res) => {
+    for await (const _ of req) {
+      // consome o corpo
+    }
+    vistos.push({ metodo: req.method, url: req.url });
+    res.writeHead(200, { etag: '"abc123"' });
+    res.end();
+  });
+  await new Promise<void>((resolve) => servidor.listen(0, "127.0.0.1", () => resolve()));
+  const endereco = servidor.address();
+  if (!endereco || typeof endereco === "string") throw new Error("sem porta");
+  const antes = {
+    S3_ENDPOINT: process.env.S3_ENDPOINT,
+    S3_ACCESS_KEY: process.env.S3_ACCESS_KEY,
+    S3_SECRET_KEY: process.env.S3_SECRET_KEY,
+  };
+  process.env.S3_ENDPOINT = `http://127.0.0.1:${endereco.port}`;
+  process.env.S3_ACCESS_KEY = "teste";
+  process.env.S3_SECRET_KEY = "teste";
+  try {
+    const adaptador = minioDaCampanha();
+    await assert.rejects(
+      () =>
+        adaptador.guardar({
+          chave: "planos-de-parto/x.pdf",
+          bytes: Buffer.from("x"),
+          tipo: "application/pdf",
+        }),
+      /fora do prefixo campanha/,
+    );
+    await assert.rejects(
+      () => adaptador.apagar({ chave: "anexos/x.pdf" }),
+      /fora do prefixo campanha/,
+    );
+    assert.equal(vistos.length, 0);
+
+    await adaptador.guardar({
+      chave: `campanha/${randomUUID()}/a.jpg`,
+      bytes: Buffer.from([0xff, 0xd8, 0xff]),
+      tipo: "image/jpeg",
+    });
+    assert.equal(vistos.length, 1);
+    assert.equal(vistos[0].metodo, "PUT");
+    assert.equal(vistos[0].url?.startsWith("/fotos/campanha/"), true);
+  } finally {
+    for (const [chave, valor] of Object.entries(antes)) {
+      if (valor === undefined) delete process.env[chave];
+      else process.env[chave] = valor;
+    }
+    await new Promise<void>((resolve) => servidor.close(() => resolve()));
+  }
+});
+
+type ModuloNest = {
+  AppModule: {
+    register(opcoes: {
+      pool: typeof pool;
+      portas: PortasKeycloak;
+      arquivos: PortasArquivo;
+    }): unknown;
+  };
+};
+
+async function carregarModuloNest(): Promise<ModuloNest> {
+  const tsc = path.join(raiz, "services/api/node_modules/typescript/bin/tsc");
+  if (!existsSync(tsc)) throw new Error("typescript não encontrado para subir o servidor Nest");
+  const saida = path.join(raiz, "services/api/dist", `.campanhas-test-${process.pid}`);
+  rmSync(saida, { recursive: true, force: true });
+  execFileSync(
+    process.execPath,
+    [tsc, "-p", path.join(raiz, "services/api/tsconfig.json"), "--outDir", saida, "--incremental", "false"],
+    { cwd: raiz, stdio: "pipe" },
+  );
+  const modulo = (await import(pathToFileURL(path.join(saida, "app.module.js")).href)) as {
+    AppModule?: ModuloNest["AppModule"];
+    default?: { AppModule?: ModuloNest["AppModule"] };
+  };
+  const AppModule = modulo.AppModule ?? modulo.default?.AppModule;
+  if (!AppModule) throw new Error("AppModule não exportado pelo build de teste");
+  return { AppModule };
+}
+
+async function subirNest(arquivos: ArquivoFalso) {
+  const { AppModule } = await carregarModuloNest();
+  const app = await NestFactory.create(
+    AppModule.register({ pool, portas, arquivos: arquivos.arquivos }) as never,
+    { logger: false },
+  );
+  await app.listen(0, "127.0.0.1");
+  return { app, url: await app.getUrl() };
+}
+
+async function enviarMultipart(
+  url: string,
+  token: string | null,
+  opcoes: { bytes?: Buffer; nomeCampo?: string; tipo?: string; campos?: Record<string, string> } = {},
+) {
+  const formulario = new FormData();
+  for (const [chave, valor] of Object.entries(opcoes.campos ?? corpoBase)) {
+    formulario.set(chave, valor);
+  }
+  if (opcoes.bytes) {
+    formulario.set(
+      opcoes.nomeCampo ?? "imagem",
+      new Blob([opcoes.bytes], { type: opcoes.tipo ?? "image/jpeg" }),
+      "folder.jpg",
+    );
+  }
+  const resposta = await fetch(`${url}/campanhas`, {
+    method: "POST",
+    headers: token ? { authorization: `Bearer ${token}` } : undefined,
+    body: formulario,
+  });
+  return { status: resposta.status, corpo: (await resposta.json()) as unknown };
+}
+
+test("sem token e com 5000001 bytes responde 401; 5000001 bytes com token responde 400; campo errado responde 400", async () => {
+  const arquivos = arquivoFalso();
+  const { app, url } = await subirNest(arquivos);
+  const grande = Buffer.alloc(5_000_001, 0);
+  grande[0] = 0xff;
+  grande[1] = 0xd8;
+  grande[2] = 0xff;
+  const antes = await contarCampanhas();
+  try {
+    const semToken = await enviarMultipart(url, null, { bytes: grande, campos: { ...corpoBase, exibirNaWeb: "true" } });
+    assert.equal(semToken.status, 401);
+    assert.deepEqual(semToken.corpo, { mensagem: "Sessão inválida." });
+
+    const comToken = await enviarMultipart(url, "gestao", { bytes: grande, campos: { ...corpoBase, exibirNaWeb: "true" } });
+    assert.equal(comToken.status, 400);
+    assert.deepEqual(comToken.corpo, { mensagem: "A imagem aceita no máximo 5 MB." });
+
+    const campoErrado = await enviarMultipart(url, "gestao", {
+      bytes: Buffer.from([0xff, 0xd8, 0xff, 0x00]),
+      nomeCampo: "arquivo",
+      campos: { ...corpoBase, exibirNaWeb: "true" },
+    });
+    assert.equal(campoErrado.status, 400);
+    assert.deepEqual(campoErrado.corpo, { mensagem: "Não foi possível ler o formulário." });
+
+    assert.equal(arquivos.guardadas.length, 0);
+    assert.equal(await contarCampanhas(), antes);
+  } finally {
+    await app.close();
+    await limparCampanhas(criados.splice(0));
+    await pool.query("delete from usuario where keycloak_id like 'teste-campanha-%'");
+    const saida = path.join(raiz, "services/api/dist", `.campanhas-test-${process.pid}`);
+    rmSync(saida, { recursive: true, force: true });
+  }
+});
