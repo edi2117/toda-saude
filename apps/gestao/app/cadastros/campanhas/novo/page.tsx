@@ -79,10 +79,20 @@ export default function PaginaNovaCampanha() {
             }
           `}</style>
           <Campo rotulo="Título" cheio>
-            <input style={controle} value={titulo} onChange={(evento) => setTitulo(evento.target.value)} />
+            <input
+              style={controle}
+              maxLength={120}
+              value={titulo}
+              onChange={(evento) => setTitulo(evento.target.value)}
+            />
           </Campo>
           <Campo rotulo="Subtítulo" cheio>
-            <input style={controle} value={subtitulo} onChange={(evento) => setSubtitulo(evento.target.value)} />
+            <input
+              style={controle}
+              maxLength={160}
+              value={subtitulo}
+              onChange={(evento) => setSubtitulo(evento.target.value)}
+            />
           </Campo>
           <Campo rotulo="Início">
             <input
@@ -98,6 +108,7 @@ export default function PaginaNovaCampanha() {
           <Campo rotulo="Descrição" cheio>
             <textarea
               style={{ ...controle, minHeight: 120 }}
+              maxLength={4000}
               value={descricao}
               onChange={(evento) => setDescricao(evento.target.value)}
             />

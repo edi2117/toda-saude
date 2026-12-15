@@ -57,6 +57,9 @@ test("formulário traz os campos, a legenda do folder e sem required", () => {
     assert.ok(novo.includes(texto), texto);
   }
   assert.equal(/\brequired\b/.test(novo), false);
+  assert.ok(novo.includes("maxLength={120}"));
+  assert.ok(novo.includes("maxLength={160}"));
+  assert.ok(novo.includes("maxLength={4000}"));
   assert.ok(novo.includes("mostrarAviso(resposta.mensagem)"));
 });
 
