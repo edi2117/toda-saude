@@ -641,7 +641,7 @@ test("commit com erro sem linha grava apaga o objeto", async () => {
   assert.equal(await contarCampanhas(), antes);
 });
 
-test("commit com erro depois de gravar mantém o objeto", async () => {
+test("commit com erro depois de gravar devolve a campanha e mantém o objeto", async () => {
   const arquivos = arquivoFalso();
   const poolComCommitIncerto = {
     query: (...args: unknown[]) => (pool.query as (...a: unknown[]) => unknown)(...args),
@@ -660,18 +660,19 @@ test("commit com erro depois de gravar mantém o objeto", async () => {
 
   const titulo = "Campanha commit incerto";
   try {
-    const erro = await esperarErro(() =>
-      criarCampanha(
-        {
-          autorizacao: "Bearer gestao",
-          corpo: { ...corpoBase, titulo, exibirNaWeb: "true" },
-          imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
-        },
-        deps(arquivos, poolComCommitIncerto),
-        corpoCampanha,
-      ),
+    const campanha = await criarCampanha(
+      {
+        autorizacao: "Bearer gestao",
+        corpo: { ...corpoBase, titulo, exibirNaWeb: "true" },
+        imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+      },
+      deps(arquivos, poolComCommitIncerto),
+      corpoCampanha,
     );
-    assert.equal(erro.status, 503);
+    criados.push(campanha.id);
+    assert.equal(campanha.titulo, titulo);
+    assert.equal(campanha.exibirNaWeb, true);
+    assert.equal(campanha.temImagem, true);
     assert.equal(arquivos.guardadas.length, 1);
     assert.deepEqual(arquivos.apagadas, []);
     const linha = await pool.query(
@@ -686,11 +687,50 @@ test("commit com erro depois de gravar mantém o objeto", async () => {
   }
 });
 
+test("commit incerto sem imagem devolve a campanha", async () => {
+  const arquivos = arquivoFalso();
+  const poolComCommitIncerto = {
+    query: (...args: unknown[]) => (pool.query as (...a: unknown[]) => unknown)(...args),
+    connect: async () => {
+      const cliente = await pool.connect();
+      return {
+        query: async (sql: string, params?: unknown[]) => {
+          const resultado = await cliente.query(sql, params);
+          if (sql === "commit") throw new Error("resposta perdida");
+          return resultado;
+        },
+        release: () => cliente.release(),
+      };
+    },
+  } as unknown as typeof pool;
+
+  const titulo = "Campanha sem imagem commit incerto";
+  try {
+    const campanha = await criarCampanha(
+      {
+        autorizacao: "Bearer gestao",
+        corpo: { ...corpoBase, titulo },
+      },
+      deps(arquivos, poolComCommitIncerto),
+      corpoCampanha,
+    );
+    criados.push(campanha.id);
+    assert.equal(campanha.titulo, titulo);
+    assert.equal(campanha.exibirNaWeb, false);
+    assert.equal(campanha.temImagem, false);
+    const linha = await pool.query("select id from campanha where titulo = $1", [titulo]);
+    assert.equal(linha.rowCount, 1);
+  } finally {
+    const linha = await pool.query("select id from campanha where titulo = $1", [titulo]);
+    await limparCampanhas(linha.rows.map((r) => r.id));
+  }
+});
+
 test("consulta incerta depois do commit mantém o objeto", async () => {
   const arquivos = arquivoFalso();
   const poolSemConsulta = {
     query: async (sql: string, params?: unknown[]) => {
-      if (sql.includes("select 1 from campanha")) throw new Error("consulta indisponível");
+      if (sql.includes("from campanha")) throw new Error("consulta indisponível");
       return pool.query(sql, params);
     },
     connect: async () => {

@@ -196,33 +196,47 @@ export async function criarCampanha(
       } catch {
         // a transação já foi desfeita ou nem chegou a abrir
       }
+      cliente.release();
+      cliente = null;
+    }
+    if (commitTentado) {
+      let existente: Campanha | null = null;
+      let consultaFalhou = false;
+      try {
+        const resultado = await deps.pool.query<Campanha>(
+          `select
+             id,
+             titulo,
+             subtitulo,
+             to_char(inicio, 'YYYY-MM-DD') as inicio,
+             to_char(fim, 'YYYY-MM-DD') as fim,
+             descricao,
+             exibir_na_web as "exibirNaWeb",
+             imagem_chave is not null as "temImagem"
+           from campanha where id = $1`,
+          [id],
+        );
+        existente = resultado.rows[0] ?? null;
+      } catch (erroConsulta) {
+        Logger.error(
+          `campanha ${id}: consulta após commit incerto falhou: ${resumirErro(erroConsulta)}`,
+        );
+        consultaFalhou = true;
+      }
+      if (existente) return existente;
+      if (consultaFalhou) {
+        // resultado do commit é incerto: manter o objeto é melhor que quebrar a linha
+        throw new ErroHttp(503, "Não foi possível cadastrar a campanha.");
+      }
     }
     if (chave !== null) {
-      let apagar = true;
-      if (commitTentado) {
-        try {
-          const existente = await deps.pool.query(
-            "select 1 from campanha where id = $1",
-            [id],
-          );
-          apagar = (existente.rowCount ?? 0) === 0;
-        } catch (erroConsulta) {
-          Logger.error(
-            `campanha ${id}: consulta após commit incerto falhou: ${resumirErro(erroConsulta)}`,
-          );
-          // resultado do commit é incerto: manter o objeto é melhor que quebrar a linha
-          apagar = false;
-        }
-      }
-      if (apagar) {
-        try {
-          await deps.arquivos.apagar({ chave });
-        } catch (erroApagar) {
-          Logger.error(
-            `campanha ${id}: falha ao apagar imagem ${chave}: ${resumirErro(erroApagar)}`,
-          );
-          // falha do apagar não muda a resposta
-        }
+      try {
+        await deps.arquivos.apagar({ chave });
+      } catch (erroApagar) {
+        Logger.error(
+          `campanha ${id}: falha ao apagar imagem ${chave}: ${resumirErro(erroApagar)}`,
+        );
+        // falha do apagar não muda a resposta
       }
     }
     throw new ErroHttp(503, "Não foi possível cadastrar a campanha.");
