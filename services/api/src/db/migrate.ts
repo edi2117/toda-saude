@@ -3,7 +3,6 @@ import path from "node:path";
 import type { Pool, PoolClient } from "pg";
 
 const VERSAO = "001_profissional.sql";
-const VERSAO_FICHA = "002_profissional_ficha.sql";
 const VERSAO_CADASTRO = "001_cadastro_acesso.sql";
 
 export function caminhoDoCsv(cwd = process.cwd()): string {
@@ -17,13 +16,6 @@ export function caminhoDoSql(cwd = process.cwd()): string {
   return primeiroExistente(cwd, [
     "services/api/db/001_profissional.sql",
     "db/001_profissional.sql",
-  ]);
-}
-
-export function caminhoDaFicha(cwd = process.cwd()): string {
-  return primeiroExistente(cwd, [
-    "services/api/db/002_profissional_ficha.sql",
-    "db/002_profissional_ficha.sql",
   ]);
 }
 
@@ -119,16 +111,9 @@ export async function migrar(pool: Pool, cwd = process.cwd()): Promise<void> {
     }
   });
 
-  await aplicarSePendente(pool, VERSAO_FICHA, async (client) => {
-    await client.query(readFileSync(caminhoDaFicha(cwd), "utf8"));
-  });
-
   const diretorio = path.dirname(caminhoDoSql(cwd));
   const arquivos = readdirSync(diretorio)
-    .filter(
-      (nome) =>
-        nome.endsWith(".sql") && nome !== VERSAO && nome !== VERSAO_FICHA,
-    )
+    .filter((nome) => nome.endsWith(".sql") && nome !== VERSAO)
     .sort();
   for (const nome of arquivos) {
     const arquivo = path.join(diretorio, nome);

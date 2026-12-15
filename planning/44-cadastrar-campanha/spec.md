@@ -525,3 +525,5 @@ As dívidas 1–5 continuam como estavam; a #24 segue como pré-requisito de amb
 ## Emenda 2026-12-15 — achados do painel de entrega
 
 - O test plan passa a incluir um quarto caso HTTP, `POST multipart válido responde 201 e guarda a imagem` (fechado em `codigo-07a3a208492f-20261215T130531/revisor-3`): com as três recusas já cobertas, faltava provar o caminho de sucesso pelo handler.
+- A `### Migração` passa a valer sem bloco próprio para o `002_profissional_ficha.sql`: `VERSAO_FICHA` e `caminhoDaFicha` saem, o `002` e o `004` entram pelo laço em ordem de nome e `registrada` é usada no teste de migração (fechado em `codigo-07a3a208492f-20261215T130531/revisor-7` e `arquiteto-6`).
+- Depois do merge da `main`, a #24 (`001_cadastro_acesso.sql` e `migrar.ts`) já está no repositório. O `migrate.ts` aplica o `001_cadastro_acesso.sql` pelo seu caminho próprio antes do CBO, e a dívida 5 (pré-requisito de ambiente) deixa de existir: `schema_migracao` é criada pelo próprio migrador e um banco novo sobe.

@@ -15,7 +15,7 @@ import type { PortasArquivo } from "../src/campanhas/arquivos.ts";
 import { criarCampanha, listarCampanhas } from "../src/campanhas/campanhas.service.ts";
 import { minioDaCampanha } from "../src/campanhas/minio.ts";
 import { criarPool } from "../src/db/pool.ts";
-import { migrar } from "../src/db/migrate.ts";
+import { migrar, registrada } from "../src/db/migrate.ts";
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 function urlDoTeste() {
@@ -810,6 +810,9 @@ test("migrar duas vezes não reaplica o 001", async () => {
     "select count(*)::int as n from schema_migracao where nome in ('001_profissional.sql', '004_campanha.sql')",
   );
   assert.equal(Number(versoes.rows[0].n), 2);
+  assert.equal(await registrada(pool, "002_profissional_ficha.sql"), true);
+  assert.equal(await registrada(pool, "004_campanha.sql"), true);
+  assert.equal(await registrada(pool, "999_inexistente.sql"), false);
 });
 
 test("adaptador recusa chave fora de campanha/", async () => {
