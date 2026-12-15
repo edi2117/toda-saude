@@ -154,6 +154,7 @@ export async function criarCampanha(
 
   const exibirNaWeb = corpo.exibirNaWeb === "true";
   let cliente: PoolClient | null = null;
+  let commitTentado = false;
   try {
     cliente = await deps.pool.connect();
     await cliente.query("begin");
@@ -178,6 +179,7 @@ export async function criarCampanha(
        ) values ($1, now(), $2, 'campanha', $3, 'criar', null, null, null)`,
       [randomUUID(), ator.usuarioId, id],
     );
+    commitTentado = true;
     await cliente.query("commit");
   } catch {
     if (cliente !== null) {
@@ -188,10 +190,25 @@ export async function criarCampanha(
       }
     }
     if (chave !== null) {
-      try {
-        await deps.arquivos.apagar({ chave });
-      } catch {
-        // falha do apagar não muda a resposta
+      let apagar = true;
+      if (commitTentado) {
+        try {
+          const existente = await deps.pool.query(
+            "select 1 from campanha where id = $1",
+            [id],
+          );
+          apagar = (existente.rowCount ?? 0) === 0;
+        } catch {
+          // resultado do commit é incerto: manter o objeto é melhor que quebrar a linha
+          apagar = false;
+        }
+      }
+      if (apagar) {
+        try {
+          await deps.arquivos.apagar({ chave });
+        } catch {
+          // falha do apagar não muda a resposta
+        }
       }
     }
     throw new ErroHttp(503, "Não foi possível cadastrar a campanha.");

@@ -550,6 +550,123 @@ test("commit falho apaga o objeto", async () => {
   assert.equal(await contarCampanhas(), antesCampanhas);
 });
 
+test("commit com erro sem linha grava apaga o objeto", async () => {
+  const arquivos = arquivoFalso();
+  const poolComFalhaNoCommit = {
+    query: (...args: unknown[]) => (pool.query as (...a: unknown[]) => unknown)(...args),
+    connect: async () => {
+      const cliente = await pool.connect();
+      return {
+        query: async (sql: string, params?: unknown[]) => {
+          if (sql === "commit") throw new Error("falha no commit");
+          return cliente.query(sql, params);
+        },
+        release: () => cliente.release(),
+      };
+    },
+  } as unknown as typeof pool;
+
+  const antes = await contarCampanhas();
+  const erro = await esperarErro(() =>
+    criarCampanha(
+      {
+        autorizacao: "Bearer gestao",
+        corpo: { ...corpoBase, titulo: "Campanha sem commit", exibirNaWeb: "true" },
+        imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+      },
+      deps(arquivos, poolComFalhaNoCommit),
+      corpoCampanha,
+    ),
+  );
+  assert.equal(erro.status, 503);
+  assert.equal(erro.mensagem, "Não foi possível cadastrar a campanha.");
+  assert.equal(arquivos.guardadas.length, 1);
+  assert.deepEqual(arquivos.apagadas, [arquivos.guardadas[0].chave]);
+  assert.equal(await contarCampanhas(), antes);
+});
+
+test("commit com erro depois de gravar mantém o objeto", async () => {
+  const arquivos = arquivoFalso();
+  const poolComCommitIncerto = {
+    query: (...args: unknown[]) => (pool.query as (...a: unknown[]) => unknown)(...args),
+    connect: async () => {
+      const cliente = await pool.connect();
+      return {
+        query: async (sql: string, params?: unknown[]) => {
+          const resultado = await cliente.query(sql, params);
+          if (sql === "commit") throw new Error("resposta perdida");
+          return resultado;
+        },
+        release: () => cliente.release(),
+      };
+    },
+  } as unknown as typeof pool;
+
+  const titulo = "Campanha commit incerto";
+  try {
+    const erro = await esperarErro(() =>
+      criarCampanha(
+        {
+          autorizacao: "Bearer gestao",
+          corpo: { ...corpoBase, titulo, exibirNaWeb: "true" },
+          imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+        },
+        deps(arquivos, poolComCommitIncerto),
+        corpoCampanha,
+      ),
+    );
+    assert.equal(erro.status, 503);
+    assert.equal(arquivos.guardadas.length, 1);
+    assert.deepEqual(arquivos.apagadas, []);
+    const linha = await pool.query(
+      "select id, imagem_chave from campanha where titulo = $1",
+      [titulo],
+    );
+    assert.equal(linha.rowCount, 1);
+    assert.equal(linha.rows[0].imagem_chave, arquivos.guardadas[0].chave);
+  } finally {
+    const linha = await pool.query("select id from campanha where titulo = $1", [titulo]);
+    await limparCampanhas(linha.rows.map((r) => r.id));
+  }
+});
+
+test("consulta incerta depois do commit mantém o objeto", async () => {
+  const arquivos = arquivoFalso();
+  const poolSemConsulta = {
+    query: async (sql: string, params?: unknown[]) => {
+      if (sql.includes("select 1 from campanha")) throw new Error("consulta indisponível");
+      return pool.query(sql, params);
+    },
+    connect: async () => {
+      const cliente = await pool.connect();
+      return {
+        query: async (sql: string, params?: unknown[]) => {
+          if (sql === "commit") throw new Error("falha no commit");
+          return cliente.query(sql, params);
+        },
+        release: () => cliente.release(),
+      };
+    },
+  } as unknown as typeof pool;
+
+  const antes = await contarCampanhas();
+  const erro = await esperarErro(() =>
+    criarCampanha(
+      {
+        autorizacao: "Bearer gestao",
+        corpo: { ...corpoBase, titulo: "Campanha consulta incerta", exibirNaWeb: "true" },
+        imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+      },
+      deps(arquivos, poolSemConsulta),
+      corpoCampanha,
+    ),
+  );
+  assert.equal(erro.status, 503);
+  assert.equal(arquivos.guardadas.length, 1);
+  assert.deepEqual(arquivos.apagadas, []);
+  assert.equal(await contarCampanhas(), antes);
+});
+
 test("outro papel não cadastra e não lista", async () => {
   const arquivos = arquivoFalso();
   const antes = await contarCampanhas();
