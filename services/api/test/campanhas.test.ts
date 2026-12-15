@@ -466,6 +466,9 @@ test("minio fora não grava", async () => {
   );
   assert.equal(erro.status, 503);
   assert.equal(erro.mensagem, "Não foi possível guardar a imagem.");
+  assert.equal(arquivos.guardadas.length, 0);
+  assert.equal(arquivos.apagadas.length, 1);
+  assert.equal(arquivos.apagadas[0].startsWith("campanha/"), true);
   assert.equal(await contarCampanhas(), antes);
 });
 

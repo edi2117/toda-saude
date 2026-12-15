@@ -154,6 +154,13 @@ export async function criarCampanha(
       });
     } catch (erro) {
       Logger.error(`campanha ${id}: falha ao guardar imagem: ${resumirErro(erro)}`);
+      try {
+        await deps.arquivos.apagar({ chave: destino });
+      } catch (erroApagar) {
+        Logger.error(
+          `campanha ${id}: falha ao apagar imagem após erro no guardar ${destino}: ${resumirErro(erroApagar)}`,
+        );
+      }
       throw new ErroHttp(503, "Não foi possível guardar a imagem.");
     }
     chave = destino;
