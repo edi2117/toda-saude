@@ -521,3 +521,7 @@ A `main` recebeu as #39 e #1 depois do planejamento. Nenhuma decisão de produto
 - o `## File Change Summary` perde `apps/gestao/app/page.tsx`.
 
 As dívidas 1–5 continuam como estavam; a #24 segue como pré-requisito de ambiente, porque o `main` não tem `migrations/`.
+
+## Emenda 2026-12-15 — achados do painel de entrega
+
+- O test plan passa a incluir um quarto caso HTTP, `POST multipart válido responde 201 e guarda a imagem` (fechado em `codigo-07a3a208492f-20261215T130531/revisor-3`): com as três recusas já cobertas, faltava provar o caminho de sucesso pelo handler.

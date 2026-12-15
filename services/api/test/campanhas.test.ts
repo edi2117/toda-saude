@@ -877,10 +877,14 @@ type ModuloNest = {
   };
 };
 
+function saidaDoServidorDeTeste() {
+  return path.join(raiz, "services/api", `.campanhas-test-${process.pid}`);
+}
+
 async function carregarModuloNest(): Promise<ModuloNest> {
   const tsc = path.join(raiz, "services/api/node_modules/typescript/bin/tsc");
   if (!existsSync(tsc)) throw new Error("typescript não encontrado para subir o servidor Nest");
-  const saida = path.join(raiz, "services/api/dist", `.campanhas-test-${process.pid}`);
+  const saida = saidaDoServidorDeTeste();
   rmSync(saida, { recursive: true, force: true });
   execFileSync(
     process.execPath,
@@ -961,7 +965,43 @@ test("sem token e com 5000001 bytes responde 401; 5000001 bytes com token respon
     await app.close();
     await limparCampanhas(criados.splice(0));
     await pool.query("delete from usuario where keycloak_id like 'teste-campanha-%'");
-    const saida = path.join(raiz, "services/api/dist", `.campanhas-test-${process.pid}`);
-    rmSync(saida, { recursive: true, force: true });
+    rmSync(saidaDoServidorDeTeste(), { recursive: true, force: true });
+  }
+});
+
+test("POST multipart válido responde 201 e guarda a imagem", async () => {
+  const arquivos = arquivoFalso();
+  const { app, url } = await subirNest(arquivos);
+  try {
+    const resposta = await enviarMultipart(url, "gestao", {
+      bytes: Buffer.from([0xff, 0xd8, 0xff, 0x00]),
+      campos: { ...corpoBase, titulo: "Campanha HTTP válida", exibirNaWeb: "true" },
+    });
+    assert.equal(resposta.status, 201);
+    const corpo = resposta.corpo as {
+      id: string;
+      titulo: string;
+      exibirNaWeb: boolean;
+      temImagem: boolean;
+    };
+    criados.push(corpo.id);
+    assert.equal(corpo.titulo, "Campanha HTTP válida");
+    assert.equal(corpo.exibirNaWeb, true);
+    assert.equal(corpo.temImagem, true);
+    assert.equal(arquivos.guardadas.length, 1);
+    assert.equal(arquivos.guardadas[0].chave.startsWith(`campanha/${corpo.id}/`), true);
+    assert.equal(arquivos.guardadas[0].chave.endsWith(".jpg"), true);
+    const linha = await pool.query(
+      "select imagem_chave, exibir_na_web from campanha where id = $1",
+      [corpo.id],
+    );
+    assert.equal(linha.rowCount, 1);
+    assert.equal(linha.rows[0].imagem_chave, arquivos.guardadas[0].chave);
+    assert.equal(linha.rows[0].exibir_na_web, true);
+  } finally {
+    await app.close();
+    await limparCampanhas(criados.splice(0));
+    await pool.query("delete from usuario where keycloak_id like 'teste-campanha-%'");
+    rmSync(saidaDoServidorDeTeste(), { recursive: true, force: true });
   }
 });
