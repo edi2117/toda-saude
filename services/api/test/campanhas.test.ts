@@ -1029,7 +1029,7 @@ test("MinIO que não responde expira em vez de prender o pedido", async () => {
     );
     const decorrido = Date.now() - inicio;
     assert.ok(decorrido >= 14_000, `expirou cedo demais: ${decorrido}ms`);
-    assert.ok(decorrido < 50_000, `demorou demais: ${decorrido}ms`);
+    assert.ok(decorrido < 20_000, `demorou demais: ${decorrido}ms`);
   } finally {
     for (const [chave, valor] of Object.entries(antes)) {
       if (valor === undefined) delete process.env[chave];

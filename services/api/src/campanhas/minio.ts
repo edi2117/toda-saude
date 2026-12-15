@@ -27,6 +27,7 @@ function clienteS3(): S3Client {
     forcePathStyle: true,
     endpoint,
     credentials: { accessKeyId, secretAccessKey },
+    maxAttempts: 1,
     requestHandler: {
       connectionTimeout: 2_000,
       requestTimeout: 15_000,
