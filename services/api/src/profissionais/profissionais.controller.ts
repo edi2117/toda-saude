@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from "@nestjs/common";
 import type { Pool } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
@@ -38,8 +39,8 @@ export class ProfissionaisController {
   }
 
   @Get("profissionais")
-  listar(@Headers("authorization") autorizacao?: string) {
-    return this.chamar(() => listarProfissionais(autorizacao, this.deps()));
+  listar(@Query("q") busca?: unknown, @Headers("authorization") autorizacao?: string) {
+    return this.chamar(() => listarProfissionais(autorizacao, this.deps(), busca));
   }
 
   @Get("profissionais/:id")
