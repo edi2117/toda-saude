@@ -1,4 +1,9 @@
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import type { PortasArquivo } from "./arquivos.ts";
 
 const BALDE = "fotos";
@@ -57,6 +62,20 @@ export function minioDaCampanha(): PortasArquivo {
       exigirChaveDaCampanha(entrada.chave);
       const s3 = clienteS3();
       await s3.send(new DeleteObjectCommand({ Bucket: BALDE, Key: entrada.chave }));
+    },
+
+    async ler(entrada) {
+      exigirChaveDaCampanha(entrada.chave);
+      const s3 = clienteS3();
+      try {
+        const resposta = await s3.send(new GetObjectCommand({ Bucket: BALDE, Key: entrada.chave }));
+        if (!resposta.Body) return null;
+        return { bytes: Buffer.from(await resposta.Body.transformToByteArray()) };
+      } catch (erro) {
+        const falha = erro as { name?: string; $metadata?: { httpStatusCode?: number } };
+        if (falha.name === "NoSuchKey" || falha.$metadata?.httpStatusCode === 404) return null;
+        throw erro;
+      }
     },
   };
 }

@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 
 # Task 1: Preparar o worktree e criar `PortasArquivo.ler` com o adaptador MinIO
 

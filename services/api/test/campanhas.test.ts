@@ -71,6 +71,7 @@ type ArquivoFalso = {
   apagadas: string[];
   falharGuardar: boolean;
   falharApagar: boolean;
+  falharLer: boolean;
 };
 
 function arquivoFalso(): ArquivoFalso {
@@ -80,6 +81,7 @@ function arquivoFalso(): ArquivoFalso {
     apagadas: [],
     falharGuardar: false,
     falharApagar: false,
+    falharLer: false,
     arquivos: {
       async guardar(entrada) {
         if (falso.falharGuardar) throw new Error("minio fora");
@@ -90,6 +92,11 @@ function arquivoFalso(): ArquivoFalso {
         falso.apagadas.push(entrada.chave);
         if (falso.falharApagar) throw new Error("falha ao apagar");
         falso.guardados.delete(entrada.chave);
+      },
+      async ler(entrada) {
+        if (falso.falharLer) throw new Error("minio fora");
+        const guardado = falso.guardados.get(entrada.chave);
+        return guardado ? { bytes: guardado.bytes } : null;
       },
     },
   };
@@ -1003,6 +1010,56 @@ test("adaptador recusa chave fora de campanha/", async () => {
     assert.equal(vistos.length, 1);
     assert.equal(vistos[0].metodo, "PUT");
     assert.equal(vistos[0].url?.startsWith("/fotos/campanha/"), true);
+  } finally {
+    for (const [chave, valor] of Object.entries(antes)) {
+      if (valor === undefined) delete process.env[chave];
+      else process.env[chave] = valor;
+    }
+    await new Promise<void>((resolve) => servidor.close(() => resolve()));
+  }
+});
+
+test("adaptador ler devolve os bytes, null para objeto ausente e recusa chave fora de campanha/", async () => {
+  const presente = `campanha/${randomUUID()}/a.png`;
+  const ausente = `campanha/${randomUUID()}/b.png`;
+  const conteudo = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+  const vistos: { metodo?: string; url?: string }[] = [];
+  const servidor: Server = createServer((req, res) => {
+    vistos.push({ metodo: req.method, url: req.url });
+    if (req.url?.split("?")[0] === `/fotos/${presente}`) {
+      res.writeHead(200, { "content-type": "image/png", "content-length": conteudo.length });
+      res.end(conteudo);
+      return;
+    }
+    const corpo =
+      '<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>';
+    res.writeHead(404, { "content-type": "application/xml", "content-length": Buffer.byteLength(corpo) });
+    res.end(corpo);
+  });
+  await new Promise<void>((resolve) => servidor.listen(0, "127.0.0.1", () => resolve()));
+  const endereco = servidor.address();
+  if (!endereco || typeof endereco === "string") throw new Error("sem porta");
+  const antes = {
+    S3_ENDPOINT: process.env.S3_ENDPOINT,
+    S3_ACCESS_KEY: process.env.S3_ACCESS_KEY,
+    S3_SECRET_KEY: process.env.S3_SECRET_KEY,
+  };
+  process.env.S3_ENDPOINT = `http://127.0.0.1:${endereco.port}`;
+  process.env.S3_ACCESS_KEY = "teste";
+  process.env.S3_SECRET_KEY = "teste";
+  try {
+    const adaptador = minioDaCampanha();
+    const lido = await adaptador.ler({ chave: presente });
+    assert.deepEqual(lido?.bytes, conteudo);
+    assert.equal(await adaptador.ler({ chave: ausente }), null);
+    assert.equal(vistos.length, 2);
+    assert.equal(vistos[0].metodo, "GET");
+
+    await assert.rejects(
+      () => adaptador.ler({ chave: "anexos/x.pdf" }),
+      /fora do prefixo campanha/,
+    );
+    assert.equal(vistos.length, 2);
   } finally {
     for (const [chave, valor] of Object.entries(antes)) {
       if (valor === undefined) delete process.env[chave];
