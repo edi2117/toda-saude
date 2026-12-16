@@ -13,12 +13,12 @@ The code lives in this checkout of `edi2117/health_promotion` — **its own git 
 This is task 4 of 4. Tasks 1–3 are already in the codebase: login succeeds, refusals return the specified status, and the read of the record is scoped to the session.
 
 Premises this task leans on, from `## Premissas medidas`:
-- The measured token `expires_in` is 300 seconds, and the response also contains a `refresh_token`, which this feature does not use.
+- The authentication service's login response carries `expiraEm` (an 8-hour session) and no refresh token; this feature adds no refresh flow.
 - Redis is the session store and answers `PONG`.
 
 ## Scope
 
-The expiry and logout parts of `## Implementation Details` / `### Sessão`: TTL and cookie `Max-Age` equal to `expires_in`, no token in the login body or headers, `DELETE /v1/sessao` including the no-cookie response, and a session that no longer opens the record after it expires.
+The expiry and logout parts of `## Implementation Details` / `### Sessão`: TTL and cookie `Max-Age` equal to the seconds until `expiraEm`, no token in the login body or headers, `DELETE /v1/sessao` including the no-cookie response, and a session that no longer opens the record after it expires.
 
 Out of scope: `PATCH`, photo, cancel, list, inactivate, and reactivate. Do not add a refresh flow.
 

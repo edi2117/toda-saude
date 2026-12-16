@@ -33,18 +33,17 @@ export class HealthController {
     const redisHost = process.env.REDIS_HOST ?? "redis";
     const kafkaHost = process.env.KAFKA_HOST ?? "kafka";
     const s3Endpoint = process.env.S3_ENDPOINT ?? "http://minio:9000";
-    const keycloakUrl = process.env.KEYCLOAK_URL ?? "http://keycloak:8080";
-    const realm = process.env.KEYCLOAK_REALM ?? "todasaude";
+    const autenticacaoUrl = (process.env.AUTENTICACAO_URL ?? "http://autenticacao:4020").replace(/\/$/, "");
 
-    const [postgres, redis, kafka, minio, keycloak] = await Promise.all([
+    const [postgres, redis, kafka, minio, autenticacao] = await Promise.all([
       tcp(postgresHost, 5432),
       tcp(redisHost, 6379),
       tcp(kafkaHost, 29092),
       httpOk(`${s3Endpoint}/minio/health/live`),
-      httpOk(`${keycloakUrl}/realms/${realm}`),
+      httpOk(`${autenticacaoUrl}/health`),
     ]);
 
-    const servicos = { postgres, redis, kafka, minio, keycloak };
+    const servicos = { postgres, redis, kafka, minio, autenticacao };
     return {
       servico: "api",
       ok: Object.values(servicos).every(Boolean),

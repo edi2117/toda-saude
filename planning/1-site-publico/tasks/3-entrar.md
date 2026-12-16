@@ -10,7 +10,7 @@ Toca: `apps/gestao/app/(publico)/entrar/page.tsx`
 You are implementing part of a larger feature. Read this first:
 - **Spec**: [`planning/1-site-publico/spec.md`](../spec.md) — ALL requirements, technical decisions, patterns and standards. Follow it strictly; do not deviate. If reality contradicts the spec, STOP and follow the deviation protocol (do not improvise silently).
 
-Premises this task leans on, from `## Premissas medidas`: the prototype login at `documentos/prototipo/site-publico.html` lines 194–201 is a `form` with `method="get"` and a password field; `sessao.ts` on `origin/main` keeps the OIDC token in `sessionStorage`. This page does not collect that password and does not touch `sessao.ts`.
+Premises this task leans on, from `## Premissas medidas`: the prototype login at `documentos/prototipo/site-publico.html` lines 194–201 is a `form` with `method="get"` and a password field; `sessao.ts` on `origin/main` keeps the opaque token of the authentication service in `sessionStorage`. This page does not collect that password and does not touch `sessao.ts`.
 
 The code lives in the repository of the spec's `## Execution`; run every git command from its root. Work happens on the feature branch named there (already checked out by the `implementar` step). Base is `origin/main` (`cbdc573`).
 

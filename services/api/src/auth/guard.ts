@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { ErroHttp } from "./erro.ts";
-import type { IdentidadeToken, PortasKeycloak, UsuarioAdmin } from "./portas";
+import type { IdentidadeToken, PortasAutenticacao, UsuarioAdmin } from "./portas";
 
 export type Dependencias = {
   pool: Pool;
-  portas: PortasKeycloak;
+  portas: PortasAutenticacao;
 };
 
 export async function exigirGestao(
@@ -48,7 +48,7 @@ export async function abrirSessao(
   deps: Dependencias,
 ): Promise<{
   usuarioId: string;
-  keycloakId: string;
+  contaId: string;
   tipo: string;
   email: string;
   situacao: string;
@@ -77,14 +77,14 @@ export async function abrirSessao(
     tipo: string;
     email: string;
     situacao: string;
-  }>("select id, tipo, email, situacao from usuario where keycloak_id = $1", [identidade.sub]);
+  }>("select id, tipo, email, situacao from usuario where conta_id = $1", [identidade.sub]);
   const row = linha.rows[0];
   if (!row) {
     throw new ErroHttp(401, "Sessão inválida.");
   }
   return {
     usuarioId: row.id,
-    keycloakId: identidade.sub,
+    contaId: identidade.sub,
     tipo: row.tipo,
     email: row.email,
     situacao: row.situacao,
@@ -101,11 +101,11 @@ function tokenDoBearer(autorizacao: string | undefined): string | null {
 
 async function resolverIdentidade(
   identidade: IdentidadeToken,
-  portas: PortasKeycloak,
+  portas: PortasAutenticacao,
 ): Promise<{ email: string; nome: string; papeis: string[] }> {
   let email = identidade.email?.trim() ?? "";
   let nome = identidade.name?.trim() ?? "";
-  let papeis = identidade.realmRoles;
+  let papeis = identidade.papeis;
   let username = identidade.preferredUsername?.trim() ?? "";
 
   if (papeis === undefined || !email || !nome) {
@@ -116,10 +116,10 @@ async function resolverIdentidade(
       if (erro instanceof ErroHttp) throw erro;
       throw new ErroHttp(502, "Não foi possível confirmar o login.");
     }
-    if (papeis === undefined) papeis = admin.realmRoles;
+    if (papeis === undefined) papeis = admin.papeis;
     if (!email) email = admin.email?.trim() ?? "";
     if (!nome) {
-      nome = `${admin.firstName ?? ""} ${admin.lastName ?? ""}`.trim().replace(/\s+/g, " ");
+      nome = (admin.nome ?? "").trim().replace(/\s+/g, " ");
     }
     if (!nome) nome = (admin.username ?? username).trim();
   }
@@ -135,7 +135,7 @@ async function garantirAdministrador(
   nome: string,
 ): Promise<string> {
   const existente = await pool.query<{ id: string; situacao: string }>(
-    "select id, situacao from usuario where keycloak_id = $1",
+    "select id, situacao from usuario where conta_id = $1",
     [sub],
   );
   if (existente.rows[0]) return idDeAdministradorAtivo(existente.rows[0]);
@@ -143,16 +143,16 @@ async function garantirAdministrador(
   const id = randomUUID();
   try {
     await pool.query(
-      `insert into usuario (id, keycloak_id, email, nome, tipo, situacao)
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao)
        values ($1, $2, $3, $4, 'administrador', 'ativo')`,
       [id, sub, email, nome],
     );
     return id;
   } catch (erro) {
     if (!ehUnico(erro)) throw erro;
-    if (erro.constraint === "usuario_keycloak_id_key") {
+    if (erro.constraint === "usuario_conta_id_key") {
       const deNovo = await pool.query<{ id: string; situacao: string }>(
-        "select id, situacao from usuario where keycloak_id = $1",
+        "select id, situacao from usuario where conta_id = $1",
         [sub],
       );
       if (deNovo.rows[0]) return idDeAdministradorAtivo(deNovo.rows[0]);

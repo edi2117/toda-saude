@@ -1,6 +1,6 @@
 import { type DynamicModule, Module } from "@nestjs/common";
 import type { Pool } from "pg";
-import { POOL, PORTAS, type PortasKeycloak } from "./auth/portas.ts";
+import { POOL, PORTAS, type PortasAutenticacao } from "./auth/portas.ts";
 import { EuController as CadastroEuController } from "./cadastro/eu.controller.ts";
 import { ARQUIVOS_CAMPANHA, type PortasArquivo } from "./campanhas/arquivos.ts";
 import { CampanhasController } from "./campanhas/campanhas.controller.ts";
@@ -14,7 +14,7 @@ import { SessaoController } from "./sessao/sessao.controller.ts";
 export class AppModule {
   static register(opcoes: {
     pool: Pool;
-    portas: PortasKeycloak;
+    portas: PortasAutenticacao;
     arquivos: PortasArquivo;
   }): DynamicModule {
     return {

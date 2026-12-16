@@ -5,9 +5,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { corpoProfissional, servicosCompartilhados } from "../../../packages/contracts/src/index.ts";
-import { ErroHttp, RejeicaoUsername } from "../src/auth/erro.ts";
-import { aplicarAtualizacaoLogin, pedidoDeCriacao, pedidoDeSenha, rejeitaSoUsername } from "../src/auth/keycloak.ts";
-import type { AtualizacaoLogin, IdentidadeToken, NovoLogin, PortasKeycloak, UsuarioAdmin } from "../src/auth/portas.ts";
+import { ErroHttp } from "../src/auth/erro.ts";
+import type { AtualizacaoLogin, IdentidadeToken, NovoLogin, PortasAutenticacao, UsuarioAdmin } from "../src/auth/portas.ts";
 import { lerEu } from "../src/eu.ts";
 import { carregarCorpoProfissional, criarProfissional } from "../src/profissionais/criar.ts";
 import {
@@ -130,20 +129,11 @@ test("descarta papel enviado pelo cliente e mantém os serviços compartilhados"
   assert.ok(servicosCompartilhados.includes("postgres"));
 });
 
-test("o realm de desenvolvimento semeia o usuário gestao", () => {
-  const realm = JSON.parse(readFileSync("dev/keycloak/realm/todasaude-realm.json", "utf8")) as {
-    users: { username: string; email: string; realmRoles: string[] }[];
-  };
-  const gestao = realm.users.find((usuario) => usuario.username === "gestao");
-  assert.equal(gestao?.email, "gestao@todasaude.local");
-  assert.deepEqual(gestao?.realmRoles, ["gestao"]);
-});
-
 test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
   const pool = criarPool(urlDoTeste());
   const tokens = new Map<string, IdentidadeToken>();
   const admins = new Map<string, UsuarioAdmin | "falha">();
-  const portas: PortasKeycloak = {
+  const portas: PortasAutenticacao = {
     async verificarToken(token) {
       return tokens.get(token) ?? null;
     },
@@ -154,7 +144,7 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
     },
   };
   await migrar(pool);
-  await pool.query("delete from usuario where keycloak_id like 'teste-guarda-%'");
+  await pool.query("delete from usuario where conta_id like 'teste-guarda-%'");
   const base = await escutarCatalogo({ pool, portas });
   try {
     const semToken = await pedir(base, "/cbos");
@@ -170,12 +160,12 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
         sub: `teste-guarda-${papel}`,
         email: `${papel}@todasaude.local`,
         name: papel,
-        realmRoles: [papel],
+        papeis: [papel],
       });
       const recusa = await pedir(base, "/cbos", papel);
       assert.equal(recusa.status, 403, papel);
       assert.deepEqual(recusa.corpo, { mensagem: "Sem permissão para cadastrar profissional." });
-      const gravado = await pool.query("select id from usuario where keycloak_id = $1", [
+      const gravado = await pool.query("select id from usuario where conta_id = $1", [
         `teste-guarda-${papel}`,
       ]);
       assert.equal(gravado.rowCount, 0, papel);
@@ -185,7 +175,7 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
       sub: "teste-guarda-gestao",
       email: "Gestao.Teste@todasaude.local",
       name: "Gestão Teste",
-      realmRoles: ["gestao"],
+      papeis: ["gestao"],
     });
     const lista = await pedir(base, "/cbos", "gestao");
     assert.equal(lista.status, 200);
@@ -210,7 +200,7 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
     }
 
     const admin = await pool.query(
-      "select email, nome, tipo, situacao from usuario where keycloak_id = $1",
+      "select email, nome, tipo, situacao from usuario where conta_id = $1",
       ["teste-guarda-gestao"],
     );
     assert.equal(admin.rowCount, 1);
@@ -218,7 +208,7 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
     assert.equal(admin.rows[0].tipo, "administrador");
     assert.equal(admin.rows[0].situacao, "ativo");
     await pedir(base, "/cbos", "gestao");
-    const deNovo = await pool.query("select count(*)::int as n from usuario where keycloak_id = $1", [
+    const deNovo = await pool.query("select count(*)::int as n from usuario where conta_id = $1", [
       "teste-guarda-gestao",
     ]);
     assert.equal(Number(deNovo.rows[0].n), 1);
@@ -226,13 +216,12 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
     tokens.set("sem-claim", { sub: "teste-guarda-sem-claim" });
     admins.set("teste-guarda-sem-claim", {
       email: "Sem.Claim@todasaude.local",
-      firstName: "Sem",
-      lastName: "Claim",
-      realmRoles: ["gestao"],
+      nome: "Sem Claim",
+      papeis: ["gestao"],
     });
     const peloAdmin = await pedir(base, "/cbos", "sem-claim");
     assert.equal(peloAdmin.status, 200);
-    const semClaim = await pool.query("select nome, tipo from usuario where keycloak_id = $1", [
+    const semClaim = await pool.query("select nome, tipo from usuario where conta_id = $1", [
       "teste-guarda-sem-claim",
     ]);
     assert.equal(semClaim.rows[0].nome, "Sem Claim");
@@ -244,7 +233,7 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
     assert.equal(falha.status, 502);
     assert.deepEqual(falha.corpo, { mensagem: "Não foi possível confirmar o login." });
   } finally {
-    await pool.query("delete from usuario where keycloak_id like 'teste-guarda-%'");
+    await pool.query("delete from usuario where conta_id like 'teste-guarda-%'");
     await fechar(base.servidor);
     await pool.end();
   }
@@ -259,7 +248,7 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
   const logins: NovoLogin[] = [];
   const apagados: string[] = [];
   let falharCriacao = false;
-  const portas: PortasKeycloak = {
+  const portas: PortasAutenticacao = {
     async verificarToken(token) {
       return tokens.get(token) ?? null;
     },
@@ -267,7 +256,7 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
       throw new Error("admin indisponível");
     },
     async criarUsuario(login) {
-      if (falharCriacao) throw new Error("keycloak fora");
+      if (falharCriacao) throw new Error("autenticação fora");
       logins.push(login);
       return { id: `teste-cria-${logins.length}` };
     },
@@ -279,7 +268,7 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
     sub: "teste-cria-gestor",
     email: "gestor.cria@todasaude.local",
     name: "Gestor",
-    realmRoles: ["gestao"],
+    papeis: ["gestao"],
   });
   await migrar(pool);
   await limparCriacoes(pool);
@@ -293,19 +282,6 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
     cns: "100000000000002",
   };
   try {
-    const pedido = pedidoDeCriacao({
-      username: "ana.cria@exemplo.com",
-      email: "ana.cria@exemplo.com",
-      nome: "Ana Souza",
-      papel: "medicina",
-      senha: "segredo",
-    });
-    assert.equal(pedido.username, pedido.email);
-    assert.equal(pedido.enabled, true);
-    assert.equal(pedido.emailVerified, true);
-    assert.equal(pedido.credentials[0]?.temporary, true);
-    assert.deepEqual(pedido.requiredActions, ["UPDATE_PASSWORD"]);
-
     const criado = await enviar(base, "/profissionais", "gestao", { ...ficha, papel: "apoio" });
     assert.equal(criado.status, 201);
     const corpo = criado.corpo as {
@@ -351,7 +327,7 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
     assert.equal(auditoria.rows[0].acao, "criar");
     assert.equal(auditoria.rows[0].valor_anterior, null);
     assert.equal(auditoria.rows[0].valor_novo, null);
-    const ator = await pool.query("select id from usuario where keycloak_id = 'teste-cria-gestor'");
+    const ator = await pool.query("select id from usuario where conta_id = 'teste-cria-gestor'");
     assert.equal(auditoria.rows[0].autor_id, ator.rows[0].id);
 
     const duplicado = await enviar(base, "/profissionais", "gestao", {
@@ -434,22 +410,22 @@ test("todo código do CSV deriva um papel", () => {
 async function limparCriacoes(pool: ReturnType<typeof criarPool>) {
   await pool.query(
     `delete from auditoria
-     where autor_id in (select id from usuario where keycloak_id like 'teste-cria-%')
+     where autor_id in (select id from usuario where conta_id like 'teste-cria-%')
         or ficha_id in (
           select p.id from profissional p
           join usuario u on u.id = p.usuario_id
-          where u.keycloak_id like 'teste-cria-%'
+          where u.conta_id like 'teste-cria-%'
         )`,
   );
   await pool.query(
     `delete from profissional
-     where usuario_id in (select id from usuario where keycloak_id like 'teste-cria-%')`,
+     where usuario_id in (select id from usuario where conta_id like 'teste-cria-%')`,
   );
-  await pool.query("delete from usuario where keycloak_id like 'teste-cria-%'");
+  await pool.query("delete from usuario where conta_id like 'teste-cria-%'");
 }
 
 function escutarCriacao(
-  deps: { pool: ReturnType<typeof criarPool>; portas: PortasKeycloak },
+  deps: { pool: ReturnType<typeof criarPool>; portas: PortasAutenticacao },
   esquema: Awaited<ReturnType<typeof carregarCorpoProfissional>>,
 ) {
   const servidor: Server = createServer(async (req, res) => {
@@ -508,7 +484,7 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
   const acoes = new Map<string, string[]>();
   let sequencia = 0;
   let falharAtualizacao = false;
-  const portas: PortasKeycloak = {
+  const portas: PortasAutenticacao = {
     async verificarToken(token) {
       return tokens.get(token) ?? null;
     },
@@ -523,7 +499,7 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
     },
     async apagarUsuario() {},
     async atualizarLogin(pedido) {
-      if (falharAtualizacao) throw new Error("keycloak fora");
+      if (falharAtualizacao) throw new Error("autenticação fora");
       atualizacoes.push(pedido);
     },
     async definirSenhaTemporaria(id, senha) {
@@ -538,13 +514,13 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
     sub: "teste-ficha-gestor",
     email: "gestor.ficha@todasaude.local",
     name: "Gestor",
-    realmRoles: ["gestao"],
+    papeis: ["gestao"],
   });
   tokens.set("medicina", {
     sub: "teste-ficha-medicina",
     email: "medicina.ficha@todasaude.local",
     name: "Médica",
-    realmRoles: ["medicina"],
+    papeis: ["medicina"],
   });
   await migrar(pool);
   await limparFichas(pool);
@@ -608,7 +584,7 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
     assert.equal(auditoriaNome.rowCount, 1);
     assert.equal(auditoriaNome.rows[0].valor_anterior, "Ana Souza");
     assert.equal(auditoriaNome.rows[0].valor_novo, "Ana Lima");
-    const gestor = await pool.query("select id from usuario where keycloak_id = 'teste-ficha-gestor'");
+    const gestor = await pool.query("select id from usuario where conta_id = 'teste-ficha-gestor'");
     assert.equal(auditoriaNome.rows[0].autor_id, gestor.rows[0].id);
     assert.equal(atualizacoes.at(-1)?.username, "ana.ficha@ficha.exemplo.com");
     assert.equal(atualizacoes.at(-1)?.papelAnterior, "medicina");
@@ -628,7 +604,6 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
     assert.equal(senha.status, 200);
     const nova = (senha.corpo as { senhaTemporaria: string }).senhaTemporaria;
     assert.notEqual(nova, corpo.senhaTemporaria);
-    assert.equal(pedidoDeSenha(nova).temporary, true);
     const trilhaSenha = await pool.query(
       `select valor_anterior, valor_novo from auditoria
        where ficha_id = $1 and campo = 'senha_temporaria'`,
@@ -638,16 +613,16 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
     assert.equal(trilhaSenha.rows[0].valor_anterior, null);
     assert.equal(trilhaSenha.rows[0].valor_novo, null);
 
-    const login = await pool.query<{ keycloak_id: string; id: string }>(
-      `select u.keycloak_id, u.id from usuario u
+    const login = await pool.query<{ conta_id: string; id: string }>(
+      `select u.conta_id, u.id from usuario u
        join profissional p on p.usuario_id = u.id where p.id = $1`,
       [corpo.id],
     );
     tokens.set("ana", {
-      sub: login.rows[0].keycloak_id,
+      sub: login.rows[0].conta_id,
       email: "ana.ficha@ficha.exemplo.com",
       name: "Ana Lima",
-      realmRoles: ["medicina"],
+      papeis: ["medicina"],
     });
     const pendente = await pedirJson(base, "GET", "/eu", "ana");
     assert.equal(pendente.status, 200);
@@ -658,7 +633,7 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
       papel: "medicina",
     });
 
-    acoes.set(login.rows[0].keycloak_id, []);
+    acoes.set(login.rows[0].conta_id, []);
     const ativa = await pedirJson(base, "GET", "/eu", "ana");
     assert.equal(ativa.status, 200);
     assert.equal((ativa.corpo as { situacao: string }).situacao, "ativo");
@@ -727,80 +702,8 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
   }
 });
 
-test("mantém o username que o Keycloak já tinha quando a troca é recusada", async () => {
-  assert.equal(rejeitaSoUsername(400, '{"field":"username","errorMessage":"error-user-attribute-read-only"}'), true);
-  assert.equal(rejeitaSoUsername(409, "User exists with same email"), false);
-
-  const gravacoes: Record<string, unknown>[] = [];
-  let papeis: string[] = [];
-  let primeira = true;
-  await aplicarAtualizacaoLogin(
-    {
-      async lerUsuario() {
-        return {
-          username: "ana@exemplo.com",
-          representacao: { username: "ana@exemplo.com", email: "ana@exemplo.com", firstName: "Ana" },
-        };
-      },
-      async gravarUsuario(_id, representacao) {
-        if (primeira && representacao.username !== "ana@exemplo.com") {
-          primeira = false;
-          throw new RejeicaoUsername();
-        }
-        gravacoes.push(representacao);
-      },
-      async trocarPapel(_id, anterior, novo) {
-        papeis = [anterior, novo];
-      },
-    },
-    {
-      id: "kc-1",
-      email: "ana.nova@exemplo.com",
-      username: "ana.nova@exemplo.com",
-      papelAnterior: "medicina",
-      papelNovo: "enfermagem",
-    },
-  );
-  assert.equal(gravacoes.length, 1);
-  assert.equal(gravacoes[0]?.username, "ana@exemplo.com");
-  assert.equal(gravacoes[0]?.email, "ana.nova@exemplo.com");
-  assert.equal(gravacoes[0]?.firstName, "Ana");
-  assert.deepEqual(papeis, ["medicina", "enfermagem"]);
-
-  const restauradas: Record<string, unknown>[] = [];
-  await assert.rejects(
-    () =>
-      aplicarAtualizacaoLogin(
-        {
-          async lerUsuario() {
-            return {
-              username: "a@x.com",
-              representacao: { username: "a@x.com", email: "a@x.com", firstName: "A" },
-            };
-          },
-          async gravarUsuario(_id, representacao) {
-            restauradas.push({ ...representacao });
-          },
-          async trocarPapel() {
-            throw new Error("papel");
-          },
-        },
-        {
-          id: "kc-2",
-          email: "b@x.com",
-          username: "b@x.com",
-          papelAnterior: "medicina",
-          papelNovo: "enfermagem",
-        },
-      ),
-    (erro: unknown) => erro instanceof ErroHttp && erro.status === 502,
-  );
-  assert.equal(restauradas.at(-1)?.email, "a@x.com");
-  assert.equal(restauradas.at(-1)?.username, "a@x.com");
-});
-
 function escutarFicha(
-  deps: { pool: ReturnType<typeof criarPool>; portas: PortasKeycloak },
+  deps: { pool: ReturnType<typeof criarPool>; portas: PortasAutenticacao },
   esquema: Awaited<ReturnType<typeof carregarCorpoProfissional>>,
 ) {
   const servidor: Server = createServer(async (req, res) => {
@@ -878,17 +781,17 @@ async function limparFichas(pool: ReturnType<typeof criarPool>) {
      where ficha_id in (
        select p.id from profissional p
        join usuario u on u.id = p.usuario_id
-       where u.keycloak_id like 'teste-ficha-%'
-     ) or autor_id in (select id from usuario where keycloak_id like 'teste-ficha-%')`,
+       where u.conta_id like 'teste-ficha-%'
+     ) or autor_id in (select id from usuario where conta_id like 'teste-ficha-%')`,
   );
   await pool.query(
     `delete from profissional
-     where usuario_id in (select id from usuario where keycloak_id like 'teste-ficha-%')`,
+     where usuario_id in (select id from usuario where conta_id like 'teste-ficha-%')`,
   );
-  await pool.query("delete from usuario where keycloak_id like 'teste-ficha-%'");
+  await pool.query("delete from usuario where conta_id like 'teste-ficha-%'");
 }
 
-function escutarCatalogo(deps: { pool: ReturnType<typeof criarPool>; portas: PortasKeycloak }) {
+function escutarCatalogo(deps: { pool: ReturnType<typeof criarPool>; portas: PortasAutenticacao }) {
   const servidor: Server = createServer(async (req, res) => {
     try {
       const corpo = await tratarCatalogo(
@@ -937,9 +840,9 @@ function portasGestao(prefixo: string) {
     sub: `${prefixo}-gestor`,
     email: `${prefixo}@todasaude.local`,
     name: "Gestor",
-    realmRoles: ["gestao"],
+    papeis: ["gestao"],
   });
-  const portas: PortasKeycloak = {
+  const portas: PortasAutenticacao = {
     async verificarToken(token) {
       return tokens.get(token) ?? null;
     },
@@ -968,16 +871,16 @@ async function limparPrefixo(pool: ReturnType<typeof criarPool>, prefixo: string
      where ficha_id in (
        select p.id from profissional p
        join usuario u on u.id = p.usuario_id
-       where u.keycloak_id like $1
-     ) or autor_id in (select id from usuario where keycloak_id like $1)`,
+       where u.conta_id like $1
+     ) or autor_id in (select id from usuario where conta_id like $1)`,
     [`${prefixo}%`],
   );
   await pool.query(
     `delete from profissional
-     where usuario_id in (select id from usuario where keycloak_id like $1)`,
+     where usuario_id in (select id from usuario where conta_id like $1)`,
     [`${prefixo}%`],
   );
-  await pool.query("delete from usuario where keycloak_id like $1", [`${prefixo}%`]);
+  await pool.query("delete from usuario where conta_id like $1", [`${prefixo}%`]);
 }
 
 test("grava a ficha civil, o endereço e o vínculo", async () => {
@@ -1357,7 +1260,7 @@ test("ficha sem os campos novos abre com nulo e aceita a ficha nova", async () =
   };
   try {
     await pool.query(
-      `insert into usuario (id, keycloak_id, email, nome, tipo, situacao)
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao)
        values ($1, 'teste-legado-1', 'legado.antigo@exemplo.com', 'Legado', 'profissional', 'ativo')`,
       [usuarioId],
     );
@@ -1397,7 +1300,7 @@ test("check do conselho aceita CRF e recusa sigla fora da lista", async () => {
     const usuarioId = randomUUID();
     const profissionalId = randomUUID();
     await cliente.query(
-      `insert into usuario (id, keycloak_id, email, nome, tipo, situacao)
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao)
        values ($1, 'teste-crf-1', 'crf.ficha@exemplo.com', 'CRF', 'profissional', 'ativo')`,
       [usuarioId],
     );

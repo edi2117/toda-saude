@@ -13,7 +13,7 @@ import { corpoCampanha } from "../../../packages/contracts/src/campanha.ts";
 import { ErroHttp } from "../src/auth/erro.ts";
 import { lerEu } from "../src/eu.ts";
 import { listarProfissionais } from "../src/profissionais/profissionais.service.ts";
-import type { IdentidadeToken, PortasKeycloak } from "../src/auth/portas.ts";
+import type { IdentidadeToken, PortasAutenticacao } from "../src/auth/portas.ts";
 import type { PortasArquivo } from "../src/campanhas/arquivos.ts";
 import { criarCampanha, listarCampanhas } from "../src/campanhas/campanhas.service.ts";
 import { minioDaCampanha } from "../src/campanhas/minio.ts";
@@ -40,7 +40,7 @@ const corpoBase = {
 };
 
 const tokens = new Map<string, IdentidadeToken>();
-const portas: PortasKeycloak = {
+const portas: PortasAutenticacao = {
   async verificarToken(token) {
     return tokens.get(token) ?? null;
   },
@@ -157,19 +157,19 @@ before(async () => {
     sub: "teste-campanha-gestao",
     email: "gestao.campanha@todasaude.local",
     name: "Gestão Campanha",
-    realmRoles: ["gestao"],
+    papeis: ["gestao"],
   });
   tokens.set("medicina", {
     sub: "teste-campanha-medicina",
     email: "medico.campanha@todasaude.local",
     name: "Médico Campanha",
-    realmRoles: ["medicina"],
+    papeis: ["medicina"],
   });
   tokens.set("gestao-bloqueada", {
     sub: "teste-campanha-bloqueado",
     email: "bloqueado.campanha@todasaude.local",
     name: "Gestão Bloqueada",
-    realmRoles: ["gestao"],
+    papeis: ["gestao"],
   });
   await migrar(pool);
 });
@@ -177,9 +177,9 @@ before(async () => {
 after(async () => {
   await limparCampanhas(criados.splice(0));
   await pool.query(
-    "delete from auditoria where autor_id in (select id from usuario where keycloak_id like 'teste-campanha-%')",
+    "delete from auditoria where autor_id in (select id from usuario where conta_id like 'teste-campanha-%')",
   );
-  await pool.query("delete from usuario where keycloak_id like 'teste-campanha-%'");
+  await pool.query("delete from usuario where conta_id like 'teste-campanha-%'");
   await pool.end();
 });
 
@@ -813,9 +813,9 @@ test("outro papel não cadastra e não lista", async () => {
 test("usuário bloqueado não acessa campanhas, profissionais nem /eu", async () => {
   const arquivos = arquivoFalso();
   await pool.query(
-    `insert into usuario (id, keycloak_id, email, nome, tipo, situacao)
+    `insert into usuario (id, conta_id, email, nome, tipo, situacao)
      values ($1, $2, $3, $4, 'administrador', 'bloqueado')
-     on conflict (keycloak_id) do update set situacao = 'bloqueado'`,
+     on conflict (conta_id) do update set situacao = 'bloqueado'`,
     [
       randomUUID(),
       "teste-campanha-bloqueado",
@@ -890,7 +890,7 @@ test("auditoria nasce na mesma transação", async () => {
     assert.equal(auditoria.rows[0].campo, null);
     assert.equal(auditoria.rows[0].valor_anterior, null);
     assert.equal(auditoria.rows[0].valor_novo, null);
-    const autor = await pool.query("select id from usuario where keycloak_id = 'teste-campanha-gestao'");
+    const autor = await pool.query("select id from usuario where conta_id = 'teste-campanha-gestao'");
     assert.equal(auditoria.rows[0].autor_id, autor.rows[0].id);
   } finally {
     await limparCampanhas(criados.splice(0));
@@ -1056,7 +1056,7 @@ type ModuloNest = {
   AppModule: {
     register(opcoes: {
       pool: typeof pool;
-      portas: PortasKeycloak;
+      portas: PortasAutenticacao;
       arquivos: PortasArquivo;
     }): unknown;
   };
@@ -1149,7 +1149,7 @@ test("sem token e com 5000001 bytes responde 401; 5000001 bytes com token respon
   } finally {
     await app.close();
     await limparCampanhas(criados.splice(0));
-    await pool.query("delete from usuario where keycloak_id like 'teste-campanha-%'");
+    await pool.query("delete from usuario where conta_id like 'teste-campanha-%'");
     rmSync(saidaDoServidorDeTeste(), { recursive: true, force: true });
   }
 });
@@ -1186,7 +1186,7 @@ test("POST multipart válido responde 201 e guarda a imagem", async () => {
   } finally {
     await app.close();
     await limparCampanhas(criados.splice(0));
-    await pool.query("delete from usuario where keycloak_id like 'teste-campanha-%'");
+    await pool.query("delete from usuario where conta_id like 'teste-campanha-%'");
     rmSync(saidaDoServidorDeTeste(), { recursive: true, force: true });
   }
 });

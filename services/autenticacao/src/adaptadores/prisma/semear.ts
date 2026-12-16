@@ -10,10 +10,10 @@ export async function semearGestao(prisma: PrismaClient, senhas: Senhas) {
 
   let id = ID_PADRAO;
   try {
-    const linhas = await prisma.$queryRaw<{ keycloak_id: string }[]>`
-      select keycloak_id from usuario where lower(email) = ${EMAIL} limit 1
+    const linhas = await prisma.$queryRaw<{ conta_id: string }[]>`
+      select conta_id from usuario where lower(email) = ${EMAIL} limit 1
     `;
-    if (linhas[0]?.keycloak_id) id = linhas[0].keycloak_id;
+    if (linhas[0]?.conta_id) id = linhas[0].conta_id;
   } catch {
     id = ID_PADRAO;
   }

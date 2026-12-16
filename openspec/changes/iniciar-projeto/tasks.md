@@ -9,7 +9,7 @@ A primeira fatia é o cadastro. Fila, conduta, painel e campanha ficam nas outra
 
 ## 2. Identidade
 
-- [ ] 2.1 Subir o Keycloak com os papéis `cidadao`, `medicina`, `enfermagem`, `odontologia`, `apoio`, `gestao`, `vigilancia` e `gestao_unidade`. Semear um `gestao` ativo fora das telas. Verificar o login dessa semente.
+- [ ] 2.1 Subir o serviço de autenticação local com os papéis `cidadao`, `medicina`, `enfermagem`, `odontologia`, `apoio`, `gestao`, `vigilancia` e `gestao_unidade`. Semear um `gestao` ativo fora das telas. Verificar o login dessa semente.
 - [ ] 2.2 Fazer a API recusar rota sem token e sem o papel exigido. Verificar uma rota de cadastro sem token e com token de outro papel.
 
 ## 3. Catálogo CBO

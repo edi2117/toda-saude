@@ -3,7 +3,7 @@ import { Body, Controller, Post, Res } from "@nestjs/common";
 import { Client } from "pg";
 import { urlDoBanco } from "../db/migrar";
 import { gravarSessao } from "./redis";
-import { papelCasa, papelDoToken, pedirToken } from "./token";
+import { papelCasa, pedirToken } from "./token";
 
 const MENSAGEM_CREDENCIAIS = "E-mail ou senha não conferem.";
 const MENSAGEM_INATIVA = "Esta conta está inativa.";
@@ -81,14 +81,14 @@ export class SessaoController {
       }
       const token = await pedirToken(email, entrada.senha);
       if (!token.ok) {
-        if (token.erro === "keycloak") {
-          responder(res, 503, "keycloak");
+        if (token.erro === "autenticacao") {
+          responder(res, 503, "autenticacao");
         } else {
           responder(res, 401, "credenciais", MENSAGEM_CREDENCIAIS);
         }
         return;
       }
-      const papel = papelDoToken(token.accessToken);
+      const papel = token.papel;
       if (!papel) {
         responder(res, 503, "papel");
         return;

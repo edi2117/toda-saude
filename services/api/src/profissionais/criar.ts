@@ -184,7 +184,7 @@ export async function criarProfissional(
   try {
     await cliente.query("begin");
     await cliente.query(
-      `insert into usuario (id, keycloak_id, email, nome, tipo, situacao)
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao)
        values ($1, $2, $3, $4, 'profissional', 'convite_pendente')`,
       [usuarioId, loginId, email, corpo.nome],
     );

@@ -8,13 +8,13 @@ import {
 import type { Pool } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
 import { exigirGestao } from "../auth/guard.ts";
-import { POOL, PORTAS, type PortasKeycloak } from "../auth/portas.ts";
+import { POOL, PORTAS, type PortasAutenticacao } from "../auth/portas.ts";
 
 @Injectable()
 export class CampanhaGuard implements CanActivate {
   constructor(
     @Inject(POOL) private readonly pool: Pool,
-    @Inject(PORTAS) private readonly portas: PortasKeycloak,
+    @Inject(PORTAS) private readonly portas: PortasAutenticacao,
   ) {}
 
   async canActivate(contexto: ExecutionContext): Promise<boolean> {

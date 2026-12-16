@@ -3,15 +3,14 @@ export type IdentidadeToken = {
   email?: string;
   name?: string;
   preferredUsername?: string;
-  realmRoles?: string[];
+  papeis?: string[];
 };
 
 export type UsuarioAdmin = {
   email?: string;
-  firstName?: string;
-  lastName?: string;
+  nome?: string;
   username?: string;
-  realmRoles: string[];
+  papeis: string[];
 };
 
 export type NovoLogin = {
@@ -30,7 +29,7 @@ export type AtualizacaoLogin = {
   papelNovo: string;
 };
 
-export type PortasKeycloak = {
+export type PortasAutenticacao = {
   verificarToken(token: string): Promise<IdentidadeToken | null>;
   lerUsuario(sub: string): Promise<UsuarioAdmin>;
   criarUsuario(login: NovoLogin): Promise<{ id: string }>;

@@ -8,7 +8,7 @@ Não há código de aplicação. As regras das fichas estão nas changes `app-pa
 
 **Goals:**
 
-- Workspace pnpm, API NestJS, PostgreSQL 16 e Keycloak no ar.
+- Workspace pnpm, API NestJS, PostgreSQL 16 e serviço de autenticação no ar.
 - Semente `gestao`, catálogo CBO e as quatro fichas gravadas pela API.
 
 **Non-Goals:**
@@ -19,7 +19,7 @@ Não há código de aplicação. As regras das fichas estão nas changes `app-pa
 ## Decisions
 
 1. **A ordem é gestão, atendimento, paciente.** Sem o `gestao` semeado não há profissional. Sem profissional não há cadastro de equipe. O autocadastro do paciente não depende dos dois e pode ser feito em paralelo depois da API.
-2. **Papéis no Keycloak, ficha no PostgreSQL.** O token traz o papel. A ficha de profissional guarda o CBO e o conselho.
+2. **Papéis no serviço de autenticação, ficha no PostgreSQL.** A sessão do serviço traz o papel. A ficha de profissional guarda o CBO e o conselho.
 3. **O CSV entra por migração ou seed idempotente.** Rodar de novo não duplica código.
 
 ## Risks / Trade-offs

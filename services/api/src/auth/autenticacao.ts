@@ -3,7 +3,7 @@ import type {
   AtualizacaoLogin,
   IdentidadeToken,
   NovoLogin,
-  PortasKeycloak,
+  PortasAutenticacao,
   UsuarioAdmin,
 } from "./portas.ts";
 
@@ -24,7 +24,7 @@ type ContaRemota = {
   senhaTemporaria?: unknown;
 };
 
-export function portasDaAutenticacao(env: NodeJS.ProcessEnv = process.env): PortasKeycloak {
+export function portasDaAutenticacao(env: NodeJS.ProcessEnv = process.env): PortasAutenticacao {
   const base = (env.AUTENTICACAO_URL ?? "http://autenticacao:4020").replace(/\/$/, "");
   const chave = env.AUTENTICACAO_CHAVE ?? "";
 
@@ -90,7 +90,7 @@ function identidade(sessao: SessaoRemota): IdentidadeToken {
     email: typeof sessao.email === "string" ? sessao.email : undefined,
     name: typeof sessao.nome === "string" ? sessao.nome : undefined,
     preferredUsername: typeof sessao.login === "string" ? sessao.login : undefined,
-    realmRoles: typeof sessao.papel === "string" ? [sessao.papel] : [],
+    papeis: typeof sessao.papel === "string" ? [sessao.papel] : [],
   };
 }
 
@@ -99,9 +99,8 @@ function admin(conta: ContaRemota): UsuarioAdmin {
   return {
     email: typeof conta.email === "string" ? conta.email : undefined,
     username: typeof conta.login === "string" ? conta.login : undefined,
-    firstName: nome,
-    lastName: "",
-    realmRoles: typeof conta.papel === "string" ? [conta.papel] : [],
+    nome,
+    papeis: typeof conta.papel === "string" ? [conta.papel] : [],
   };
 }
 

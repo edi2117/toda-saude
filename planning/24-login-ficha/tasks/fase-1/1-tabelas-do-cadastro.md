@@ -20,9 +20,9 @@ Premises this task leans on, from `## Premissas medidas`:
 
 `## Migrations & compatibilidade` and `## Rollback`, and the boot hook in `## File Change Summary`: `services/api/migrations/001_cadastro_acesso.sql` and `services/api/src/db/migrar.ts`, called from `services/api/src/main.ts`.
 
-The test file `services/api/src/cadastro/cadastro.spec.ts` starts here with only the database half of the plan's setup: insert `usuario` and `paciente`, then read the rows back. Do not create a Keycloak user in this task. Do not add `/v1/sessao` or any screen.
+The test file `services/api/src/cadastro/cadastro.spec.ts` starts here with only the database half of the plan's setup: insert `usuario` and `paciente`, then read the rows back. Do not create an account in the authentication service in this task. Do not add `/v1/sessao` or any screen.
 
-Out of scope: every route, cookie, Redis session, login screen, and the Keycloak half of the setup. Those belong to tasks 2–4. Edit, photo, cancel, and gestão list/inactivate/reactivate belong to later phases.
+Out of scope: every route, cookie, Redis session, login screen, and the authentication-service half of the setup. Those belong to tasks 2–4. Edit, photo, cancel, and gestão list/inactivate/reactivate belong to later phases.
 
 ## Verification
 

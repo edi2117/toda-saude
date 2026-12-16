@@ -7,7 +7,7 @@ As changes `app-paciente`, `app-atendimento` e `app-gestao` descrevem telas. O r
 ## What Changes
 
 - Sobe o monorepo pnpm com os três clientes e a API.
-- Sobe PostgreSQL e o Keycloak com a semente do primeiro papel `gestao`.
+- Sobe PostgreSQL e o serviço de autenticação local com a semente do primeiro papel `gestao`.
 - Carrega o catálogo CBO e entrega o cadastro das quatro fichas: usuário, paciente, profissional e administrador.
 - Deixa fila, conduta, painel e campanha para as tasks seguintes das outras changes.
 
@@ -26,5 +26,5 @@ As changes `app-paciente`, `app-atendimento` e `app-gestao` descrevem telas. O r
 ## Impact
 
 - Pastas `apps/paciente`, `apps/atendimento`, `apps/gestao`, `services/api`, `packages/contracts`, `packages/ui`, `packages/api-client`.
-- Compose com PostgreSQL 16. Keycloak com os papéis `cidadao`, `medicina`, `enfermagem`, `odontologia`, `apoio`, `gestao`, `vigilancia`, `gestao_unidade`.
+- Compose com PostgreSQL 16. Serviço de autenticação local com os papéis `cidadao`, `medicina`, `enfermagem`, `odontologia`, `apoio`, `gestao`, `vigilancia`, `gestao_unidade`.
 - Arquivo `cadastros/cbo-cabergs-tiss-2021.csv`.

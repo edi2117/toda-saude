@@ -13,13 +13,13 @@ Arquivo: `planning/24-login-ficha/spec.md`
 - `## Implementation Details` / `### Sessão`: inteiro, inclusive o `GET /v1/eu/cadastro` só de leitura que o critério 1 usa para provar que a sessão devolve uma ficha. `PATCH`, foto e cancelar não entram.
 - `## Migrations & compatibilidade` e `## Rollback`: a migration `001_cadastro_acesso.sql` nasce aqui, porque sem `usuario` e `paciente` não há sessão. As fases 2 e 3 usam as mesmas tabelas e não criam outra migration.
 - `## Plano de testes`: `entra e vê só a própria ficha`, `senha errada e e-mail desconhecido`, `conta inativa não entra`, `cidadão sem ficha` no login, `sessão expira`.
-- `## Technical Decisions`: formulário no app; sessão no Redis com cookie UUID; duração de 300 segundos sem refresh; papel lido de `realm_access.roles`; conta que não está `ativo` responde 403 antes da senha; gestão entra sem linha de paciente.
+- `## Technical Decisions`: formulário no app; sessão no Redis com cookie UUID; duração de 8 horas (`expiraEm` do serviço de autenticação) sem refresh; papel lido do campo `papel` da resposta do login; conta que não está `ativo` responde 403 antes da senha; gestão entra sem linha de paciente.
 
 ## Critérios que esta fase fecha
 
 1. Dado um cidadão ativo, quando entra com e-mail e senha certos, a API grava a sessão no Redis, o navegador recebe só o cookie `todasaude_sessao`, e `GET /v1/eu/cadastro` devolve só a ficha dele.
 2. E-mail desconhecido ou senha errada de conta ativa responde 401 com o mesmo corpo, sem sessão. Conta bloqueada, convite pendente ou paciente inativo responde 403 `conta_inativa`, sem sessão.
-3. A sessão expira com o `expires_in` do token (300 segundos nesta medição), sem refresh. Depois disso o cookie não abre a ficha.
+3. A sessão expira no `expiraEm` devolvido pelo serviço de autenticação no login (8 horas), sem refresh. Depois disso o cookie não abre a ficha.
 
 Rota declarada nesta promoção: Completa. A fase cria migration, cookie e contrato de API.
 

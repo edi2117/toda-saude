@@ -6,10 +6,3 @@ export class ErroHttp extends Error {
     this.status = status;
   }
 }
-
-export class RejeicaoUsername extends Error {
-  constructor() {
-    super("A troca de username foi recusada.");
-    this.name = "RejeicaoUsername";
-  }
-}

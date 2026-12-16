@@ -2,7 +2,7 @@
 
 ## Context
 
-A gestão ainda não tem código. Ver `proposal.md`. Next.js com MapLibre no mapa. O catálogo CBO é o CSV de 83 códigos. O primeiro administrador `gestao` nasce por semente no Keycloak, fora da tela.
+A gestão ainda não tem código. Ver `proposal.md`. Next.js com MapLibre no mapa. O catálogo CBO é o CSV de 83 códigos. O primeiro administrador `gestao` nasce por semente no serviço de autenticação (usuário `gestao`), fora da tela.
 
 ## Goals / Non-Goals
 

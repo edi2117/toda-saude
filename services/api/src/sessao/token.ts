@@ -10,69 +10,44 @@ const PAPEIS = new Set([
 ]);
 
 export type TokenPedido =
-  | { ok: true; accessToken: string; expiresIn: number }
-  | { ok: false; erro: "credenciais" | "keycloak" };
+  | { ok: true; accessToken: string; expiresIn: number; papel: string | null }
+  | { ok: false; erro: "credenciais" | "autenticacao" };
 
 export async function pedirToken(
-  email: string,
+  login: string,
   senha: string,
 ): Promise<TokenPedido> {
-  const base = process.env.KEYCLOAK_URL ?? "http://keycloak:8080";
+  const base = (process.env.AUTENTICACAO_URL ?? "http://autenticacao:4020").replace(/\/$/, "");
   let resposta: globalThis.Response;
   try {
-    resposta = await fetch(
-      `${base}/realms/todasaude/protocol/openid-connect/token`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          client_id: "todasaude-web",
-          grant_type: "password",
-          username: email,
-          password: senha,
-        }),
-      },
-    );
+    resposta = await fetch(`${base}/v1/sessoes`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ login, senha }),
+    });
   } catch {
-    return { ok: false, erro: "keycloak" };
+    return { ok: false, erro: "autenticacao" };
   }
-  if (resposta.status >= 500) {
-    return { ok: false, erro: "keycloak" };
-  }
-  if (!resposta.ok) {
+  if (resposta.status === 400 || resposta.status === 401 || resposta.status === 403) {
     return { ok: false, erro: "credenciais" };
   }
-  const json = (await resposta.json()) as {
-    access_token?: unknown;
-    expires_in?: unknown;
-  };
-  if (typeof json.access_token !== "string" || typeof json.expires_in !== "number") {
-    return { ok: false, erro: "keycloak" };
+  if (!resposta.ok) {
+    return { ok: false, erro: "autenticacao" };
   }
-  return { ok: true, accessToken: json.access_token, expiresIn: json.expires_in };
-}
-
-export function papelDoToken(accessToken: string): string | null {
-  const parte = accessToken.split(".")[1];
-  if (!parte) {
-    return null;
+  const json = (await resposta.json().catch(() => null)) as {
+    token?: unknown;
+    papel?: unknown;
+    expiraEm?: unknown;
+  } | null;
+  if (!json || typeof json.token !== "string" || typeof json.expiraEm !== "string") {
+    return { ok: false, erro: "autenticacao" };
   }
-  let json: { realm_access?: { roles?: unknown } };
-  try {
-    json = JSON.parse(Buffer.from(parte, "base64url").toString("utf8")) as {
-      realm_access?: { roles?: unknown };
-    };
-  } catch {
-    return null;
+  const expiresIn = Math.floor((Date.parse(json.expiraEm) - Date.now()) / 1000);
+  if (!Number.isFinite(expiresIn) || expiresIn <= 0) {
+    return { ok: false, erro: "autenticacao" };
   }
-  const roles = Array.isArray(json.realm_access?.roles) ? json.realm_access.roles : [];
-  const nomes = roles.filter(
-    (papel): papel is string => typeof papel === "string" && PAPEIS.has(papel),
-  );
-  if (nomes.length !== 1) {
-    return null;
-  }
-  return nomes[0] ?? null;
+  const papel = typeof json.papel === "string" && PAPEIS.has(json.papel) ? json.papel : null;
+  return { ok: true, accessToken: json.token, expiresIn, papel };
 }
 
 export function papelCasa(papel: string, tipo: string): boolean {

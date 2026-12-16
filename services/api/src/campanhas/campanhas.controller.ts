@@ -15,7 +15,7 @@ import {
 import { FileInterceptor } from "@nestjs/platform-express";
 import type { Pool } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
-import { POOL, PORTAS, type PortasKeycloak } from "../auth/portas.ts";
+import { POOL, PORTAS, type PortasAutenticacao } from "../auth/portas.ts";
 import { ARQUIVOS_CAMPANHA, type PortasArquivo } from "./arquivos.ts";
 import { CampanhaGuard } from "./campanha.guard.ts";
 import {
@@ -30,7 +30,7 @@ import { ImagemInvalidaFilter } from "./imagem.filter.ts";
 export class CampanhasController {
   constructor(
     @Inject(POOL) private readonly pool: Pool,
-    @Inject(PORTAS) private readonly portas: PortasKeycloak,
+    @Inject(PORTAS) private readonly portas: PortasAutenticacao,
     @Inject(ARQUIVOS_CAMPANHA) private readonly arquivos: PortasArquivo,
   ) {}
 
