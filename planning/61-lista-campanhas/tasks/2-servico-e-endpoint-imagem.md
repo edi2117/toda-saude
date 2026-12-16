@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 
 # Task 2: Serviço `lerImagemCampanha` e `GET /campanhas/:id/imagem`
 

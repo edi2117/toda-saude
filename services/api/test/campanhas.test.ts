@@ -15,7 +15,11 @@ import { lerEu } from "../src/eu.ts";
 import { listarProfissionais } from "../src/profissionais/profissionais.service.ts";
 import type { IdentidadeToken, PortasAutenticacao } from "../src/auth/portas.ts";
 import type { PortasArquivo } from "../src/campanhas/arquivos.ts";
-import { criarCampanha, listarCampanhas } from "../src/campanhas/campanhas.service.ts";
+import {
+  criarCampanha,
+  lerImagemCampanha,
+  listarCampanhas,
+} from "../src/campanhas/campanhas.service.ts";
 import { minioDaCampanha } from "../src/campanhas/minio.ts";
 import { criarPool } from "../src/db/pool.ts";
 import { migrar, registrada } from "../src/db/migrate.ts";
@@ -1240,6 +1244,152 @@ test("POST multipart válido responde 201 e guarda a imagem", async () => {
     assert.equal(linha.rowCount, 1);
     assert.equal(linha.rows[0].imagem_chave, arquivos.guardadas[0].chave);
     assert.equal(linha.rows[0].exibir_na_web, true);
+  } finally {
+    await app.close();
+    await limparCampanhas(criados.splice(0));
+    await pool.query("delete from usuario where conta_id like 'teste-campanha-%'");
+    rmSync(saidaDoServidorDeTeste(), { recursive: true, force: true });
+  }
+});
+
+const BYTES_JPEG = Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x11, 0x22]);
+const BYTES_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x33]);
+const BYTES_WEBP = Buffer.from([
+  0x52, 0x49, 0x46, 0x46, 0x08, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50,
+]);
+
+test("imagem: lê os bytes guardados com o tipo da extensão (JPEG, PNG e WebP)", async () => {
+  const arquivos = arquivoFalso();
+  try {
+    const casos = [
+      { bytes: BYTES_JPEG, mimetype: "image/jpeg", tipo: "image/jpeg" },
+      { bytes: BYTES_PNG, mimetype: "image/png", tipo: "image/png" },
+      { bytes: BYTES_WEBP, mimetype: "image/webp", tipo: "image/webp" },
+    ];
+    for (const caso of casos) {
+      const campanha = await criarOk(
+        arquivos,
+        { titulo: `Folder ${caso.tipo}` },
+        { imagem: caso.bytes, mimetype: caso.mimetype },
+      );
+      const lida = await lerImagemCampanha(
+        { autorizacao: "Bearer gestao", id: campanha.id },
+        deps(arquivos),
+      );
+      assert.equal(lida.tipo, caso.tipo);
+      assert.deepEqual(lida.bytes, caso.bytes);
+    }
+  } finally {
+    await limparCampanhas(criados.splice(0));
+  }
+});
+
+test("imagem: sem token 401, outro papel 403, id que não é UUID, inexistente e sem imagem 404", async () => {
+  const arquivos = arquivoFalso();
+  try {
+    const semImagem = await criarOk(arquivos, { titulo: "Sem folder para ler" });
+    const comImagem = await criarOk(
+      arquivos,
+      { titulo: "Com folder para ler" },
+      { imagem: BYTES_JPEG },
+    );
+
+    const semToken = await esperarErro(() =>
+      lerImagemCampanha({ id: comImagem.id }, deps(arquivos)),
+    );
+    assert.equal(semToken.status, 401);
+    assert.equal(semToken.mensagem, "Sessão inválida.");
+
+    const tokenInvalido = await esperarErro(() =>
+      lerImagemCampanha({ autorizacao: "Bearer nao-existe", id: comImagem.id }, deps(arquivos)),
+    );
+    assert.equal(tokenInvalido.status, 401);
+
+    const outroPapel = await esperarErro(() =>
+      lerImagemCampanha({ autorizacao: "Bearer medicina", id: comImagem.id }, deps(arquivos)),
+    );
+    assert.equal(outroPapel.status, 403);
+    assert.equal(outroPapel.mensagem, "Sem permissão para cadastrar campanha.");
+
+    for (const id of ["nao-e-uuid", "../campanhas", randomUUID()]) {
+      const erro = await esperarErro(() =>
+        lerImagemCampanha({ autorizacao: "Bearer gestao", id }, deps(arquivos)),
+      );
+      assert.equal(erro.status, 404, id);
+      assert.equal(erro.mensagem, "Campanha não encontrada.", id);
+    }
+
+    const semArquivo = await esperarErro(() =>
+      lerImagemCampanha({ autorizacao: "Bearer gestao", id: semImagem.id }, deps(arquivos)),
+    );
+    assert.equal(semArquivo.status, 404);
+    assert.equal(semArquivo.mensagem, "A campanha não tem imagem.");
+  } finally {
+    await limparCampanhas(criados.splice(0));
+  }
+});
+
+test("imagem: objeto ausente no balde responde 404 com a mensagem própria", async () => {
+  const arquivos = arquivoFalso();
+  try {
+    const campanha = await criarOk(arquivos, { titulo: "Objeto sumiu" }, { imagem: BYTES_PNG, mimetype: "image/png" });
+    arquivos.guardados.clear();
+    const erro = await esperarErro(() =>
+      lerImagemCampanha({ autorizacao: "Bearer gestao", id: campanha.id }, deps(arquivos)),
+    );
+    assert.equal(erro.status, 404);
+    assert.equal(erro.mensagem, "A imagem da campanha não foi encontrada.");
+  } finally {
+    await limparCampanhas(criados.splice(0));
+  }
+});
+
+test("imagem: MinIO fora responde 503", async () => {
+  const arquivos = arquivoFalso();
+  try {
+    const campanha = await criarOk(arquivos, { titulo: "MinIO fora na leitura" }, { imagem: BYTES_JPEG });
+    arquivos.falharLer = true;
+    const erro = await esperarErro(() =>
+      lerImagemCampanha({ autorizacao: "Bearer gestao", id: campanha.id }, deps(arquivos)),
+    );
+    assert.equal(erro.status, 503);
+    assert.equal(erro.mensagem, "Não foi possível carregar a imagem.");
+  } finally {
+    await limparCampanhas(criados.splice(0));
+  }
+});
+
+test("GET /campanhas/:id/imagem pela HTTP devolve os bytes com os cabeçalhos do contrato", async () => {
+  const arquivos = arquivoFalso();
+  const { app, url } = await subirNest(arquivos);
+  try {
+    const campanha = await criarOk(arquivos, { titulo: "Imagem pela HTTP" }, { imagem: BYTES_PNG, mimetype: "image/png" });
+
+    const resposta = await fetch(`${url}/campanhas/${campanha.id}/imagem`, {
+      headers: { authorization: "Bearer gestao" },
+    });
+    assert.equal(resposta.status, 200);
+    assert.equal(resposta.headers.get("content-type"), "image/png");
+    assert.equal(resposta.headers.get("content-length"), String(BYTES_PNG.length));
+    assert.equal(resposta.headers.get("cache-control"), "private, max-age=300");
+    assert.equal(resposta.headers.get("x-content-type-options"), "nosniff");
+    assert.deepEqual(Buffer.from(await resposta.arrayBuffer()), BYTES_PNG);
+
+    const semToken = await fetch(`${url}/campanhas/${campanha.id}/imagem`);
+    assert.equal(semToken.status, 401);
+    assert.deepEqual(await semToken.json(), { mensagem: "Sessão inválida." });
+
+    const outroPapel = await fetch(`${url}/campanhas/${campanha.id}/imagem`, {
+      headers: { authorization: "Bearer medicina" },
+    });
+    assert.equal(outroPapel.status, 403);
+    assert.deepEqual(await outroPapel.json(), { mensagem: "Sem permissão para cadastrar campanha." });
+
+    const inexistente = await fetch(`${url}/campanhas/${randomUUID()}/imagem`, {
+      headers: { authorization: "Bearer gestao" },
+    });
+    assert.equal(inexistente.status, 404);
+    assert.deepEqual(await inexistente.json(), { mensagem: "Campanha não encontrada." });
   } finally {
     await app.close();
     await limparCampanhas(criados.splice(0));
