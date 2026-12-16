@@ -3,12 +3,10 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { listarCampanhas, type Campanha } from "@todasaude/api-client";
+import { Button } from "@/components/ui/button";
+import { ListaCampanhas } from "@/components/lista-campanhas";
 import { esquecerToken } from "../profissionais/sessao";
 import { urlDaApiPublica, useSessao } from "../profissionais/acesso";
-
-function dataBr(valor: string) {
-  return valor.split("-").reverse().join("/");
-}
 
 export default function PaginaCampanhas() {
   const { sessao } = useSessao();
@@ -38,48 +36,23 @@ export default function PaginaCampanhas() {
     };
   }, [sessao]);
 
-  if (sessao.estado === "falha") return <p>Sessão inválida.</p>;
-  if (negado) return <p>{negado}</p>;
+  if (sessao.estado === "falha") return <p className="text-destructive" role="alert">Sessão inválida.</p>;
+  if (negado) return <p className="text-destructive" role="alert">{negado}</p>;
   if (sessao.estado !== "token" || campanhas === null) {
-    if (erro) return <p>{erro}</p>;
-    return <p>Consultando a API…</p>;
+    if (erro) return <p className="text-destructive" role="alert">{erro}</p>;
+    return <p className="text-muted-foreground">Consultando a API…</p>;
   }
 
   return (
     <>
-      <div className="person">
-        <h1>Campanhas</h1>
-        <Link className="btn primary" href="/cadastros/campanhas/novo">Nova campanha</Link>
+      <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
+        <h1 className="text-3xl font-semibold tracking-tight text-foreground">Campanhas</h1>
+        <Button asChild size="lg">
+          <Link href="/cadastros/campanhas/novo">Nova campanha</Link>
+        </Button>
       </div>
-      <div className="panel">
-        {erro ? <p>{erro}</p> : null}
-        {campanhas.length === 0 ? (
-          <p>Nenhuma campanha cadastrada.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Título</th>
-                <th>Início</th>
-                <th>Fim</th>
-                <th>Folder</th>
-                <th>Exibir na web</th>
-              </tr>
-            </thead>
-            <tbody>
-              {campanhas.map((campanha) => (
-                <tr key={campanha.id}>
-                  <td>{campanha.titulo}</td>
-                  <td>{dataBr(campanha.inicio)}</td>
-                  <td>{dataBr(campanha.fim)}</td>
-                  <td>{campanha.temImagem ? "Sim" : "Não"}</td>
-                  <td>{campanha.exibirNaWeb ? "Sim" : "Não"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      {erro ? <p className="mb-3 text-sm text-destructive" role="alert">{erro}</p> : null}
+      <ListaCampanhas campanhas={campanhas} />
     </>
   );
 }

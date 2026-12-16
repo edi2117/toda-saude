@@ -5,6 +5,8 @@ import { test } from "node:test";
 
 const novo = readFileSync("apps/gestao/app/cadastros/campanhas/novo/page.tsx", "utf8");
 const lista = readFileSync("apps/gestao/app/cadastros/campanhas/page.tsx", "utf8");
+const componente = readFileSync("apps/gestao/components/lista-campanhas.tsx", "utf8");
+const auxiliares = readFileSync("apps/gestao/lib/campanhas.ts", "utf8");
 const aviso = readFileSync("apps/gestao/app/aviso.tsx", "utf8");
 const layout = readFileSync("apps/gestao/app/layout.tsx", "utf8");
 const sessao = readFileSync("apps/gestao/app/cadastros/profissionais/sessao.ts", "utf8");
@@ -32,13 +34,20 @@ test("critério 3: o botão fica inativo antes do await e volta em caso de falha
   assert.ok(novo.includes("setGravando(false)"));
 });
 
-test("lista mostra as colunas, o estado vazio e formata a data em DD/MM/AAAA", () => {
-  assert.ok(lista.includes("Nenhuma campanha cadastrada."));
+test("a página usa o componente ListaCampanhas e o botão Nova campanha", () => {
+  assert.ok(lista.includes('import { ListaCampanhas } from "@/components/lista-campanhas"'));
+  assert.ok(lista.includes("<ListaCampanhas campanhas={campanhas} />"));
   assert.ok(lista.includes("Nova campanha"));
-  assert.ok(lista.includes("Folder"));
-  assert.ok(lista.includes("Exibir na web"));
-  assert.ok(lista.includes('split("-").reverse().join("/")'));
-  assert.equal(lista.includes("YYYY-MM-DD"), false);
+  assert.equal(lista.includes("<table"), false);
+});
+
+test("o componente mostra as colunas, o estado vazio e formata a data em DD/MM/AAAA", () => {
+  assert.ok(componente.includes("Nenhuma campanha cadastrada."));
+  assert.ok(componente.includes("Folder"));
+  assert.ok(componente.includes("Exibir na web"));
+  assert.ok(componente.includes("dataBr(campanha.inicio)"));
+  assert.ok(auxiliares.includes('split("-").reverse().join("/")'));
+  assert.equal(componente.includes("YYYY-MM-DD"), false);
 });
 
 test("formulário traz os campos, a legenda do folder e sem required", () => {
