@@ -1,0 +1,43 @@
+❌ Status: Not Started
+
+# Task 5: `CampanhaWeb` e o hook `useImagensCampanha`
+
+## Context
+
+You are implementing part of a larger feature. Read this first:
+- **Spec**: [`planning/61-lista-campanhas/spec.md`](../spec.md) — ALL requirements, technical decisions, patterns and standards. Follow it strictly; do not deviate. If reality contradicts the spec, STOP and follow the deviation protocol (do not improvise silently).
+
+The code lives in the `toda-saude-municipal-ia-lista-campanhas-componente/` directory of the workspace (`toda_saude/`) — **its own git worktree of the repo**; run every git command from inside it. Work happens on the feature branch named in the spec's `## Execution` (already checked out).
+
+This is task 5 of 6. Tasks 1..4 are already in the codebase.
+
+Premises this task leans on (spec `## Premissas medidas`): `TableRow` forwards props to the `<tr>`; `baixarImagemCampanha` exists after task 3.
+
+## Scope
+
+Spec sections `### Gestão — components/campanha-web.tsx` and `### Gestão — components/use-imagens-campanha.ts`:
+- `apps/gestao/components/campanha-web.tsx`: presentational, no state.
+- `apps/gestao/components/use-imagens-campanha.ts`: the hook that keeps object URLs only for the visible page and revokes the others and all of them on unmount.
+- `apps/gestao/test/campanhas.test.ts`: the source tests for `campanha-web.tsx` (`whitespace-pre-line`, `aspect-video`) and for the hook (`baixarImagemCampanha`, only for `temImagem`, `URL.revokeObjectURL`).
+
+Does NOT cover: wiring either one into `lista-campanhas.tsx` (task 6), the dialog (task 4), `services/api`.
+
+## Verification
+
+- Commands that must pass, from the worktree root:
+  - `node --test apps/gestao/test/*.test.ts`
+  - `node apps/gestao/node_modules/typescript/bin/tsc --noEmit -p apps/gestao`
+- Acceptance criteria covered: 3 (loading and thumbnail source), 5 (the preview content).
+
+## Completion Checklist
+
+- [ ] Everything in scope implemented per the spec
+- [ ] Verification command(s) green
+- [ ] Code compiles; no unused imports/variables
+
+## Workflow
+
+1. Implement; run the checklist.
+2. Present the summary: the verification result first, then a risk-ranked reading order — what deserves a careful look and why, not a changelog.
+3. Commit from inside `toda-saude-municipal-ia-lista-campanhas-componente/`, message ending with the trailer `Card: #61` — and put that commit to the human as a choice (*ação irreversível*), never as consent to be typed.
+4. Flip the first line of this file to `✅ Status: Complete`.
