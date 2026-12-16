@@ -42,9 +42,11 @@ test("critério 3: o botão fica inativo antes do await e volta em caso de falha
 
 test("a página usa o componente ListaCampanhas e o botão Nova campanha", () => {
   assert.ok(lista.includes('import { ListaCampanhas } from "@/components/lista-campanhas"'));
-  assert.ok(lista.includes("<ListaCampanhas campanhas={campanhas} />"));
+  assert.ok(lista.includes("<ListaCampanhas campanhas={campanhas} base={urlDaApiPublica()} token={sessao.token} />"));
   assert.ok(lista.includes("Nova campanha"));
   assert.equal(lista.includes("<table"), false);
+  assert.equal(lista.includes('className="panel"'), false);
+  assert.equal(lista.includes('className="btn'), false);
 });
 
 test("o componente mostra as colunas, o estado vazio e formata a data em DD/MM/AAAA", () => {
@@ -54,6 +56,31 @@ test("o componente mostra as colunas, o estado vazio e formata a data em DD/MM/A
   assert.ok(componente.includes("dataBr(campanha.inicio)"));
   assert.ok(auxiliares.includes('split("-").reverse().join("/")'));
   assert.equal(componente.includes("YYYY-MM-DD"), false);
+});
+
+test("critério 2: a lista filtra por período com os campos De e Até e avisa o intervalo invertido", () => {
+  assert.equal((componente.match(/type="date"/g) ?? []).length, 2);
+  assert.ok(/>\s*De\s*</.test(componente));
+  assert.ok(/>\s*Até\s*</.test(componente));
+  assert.ok(componente.includes("A data final não pode ser anterior à inicial."));
+  assert.ok(componente.includes("filtrarPorPeriodo("));
+  assert.ok(componente.includes("aria-invalid"));
+});
+
+test("critério 3: a coluna Folder mostra a miniatura carregada pelo hook, ou Sem folder", () => {
+  assert.ok(componente.includes("useImagensCampanha(base, token, fatia)"));
+  assert.ok(componente.includes("alt={`Folder da campanha ${campanha.titulo}`}"));
+  assert.ok(componente.includes("Sem folder"));
+  assert.ok(componente.includes('["folder", "titulo", "periodo", "situacao", "web"]'));
+});
+
+test("critério 5: clicar na linha abre o modal com a campanha como na web", () => {
+  assert.ok(componente.includes('from "@/components/ui/dialog"'));
+  assert.ok(componente.includes("CampanhaWeb"));
+  assert.ok(componente.includes("Esta campanha não aparece na web."));
+  assert.ok(componente.includes("data-abrir"));
+  assert.ok(componente.includes('querySelector<HTMLButtonElement>("button[data-abrir]")'));
+  assert.ok(componente.includes("previa = true"));
 });
 
 test("critério 4: o cliente exporta baixarImagemCampanha e pede /campanhas/:id/imagem com o token", () => {

@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 
 # Task 6: Lista com datas, miniatura e modal, e a página
 

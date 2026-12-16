@@ -4,12 +4,17 @@ import { useMemo, useRef, useState } from "react";
 import type { Campanha } from "@todasaude/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CampanhaWeb } from "@/components/campanha-web";
 import { Card, CardFooter } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useImagensCampanha } from "@/components/use-imagens-campanha";
 import {
   dataBr,
   filtrarCampanhas,
+  filtrarPorPeriodo,
   hojeIso,
+  intervaloValido,
   ordenarCampanhas,
   ROTULO_SITUACAO,
   situacaoDaCampanha,
@@ -26,7 +31,7 @@ const ROTULO_COLUNA: Record<ColunaCampanha, string> = {
   web: "Exibir na web",
 };
 
-const TODAS_AS_COLUNAS: ColunaCampanha[] = ["titulo", "periodo", "situacao", "folder", "web"];
+const TODAS_AS_COLUNAS: ColunaCampanha[] = ["folder", "titulo", "periodo", "situacao", "web"];
 
 const controle = {
   width: "100%",
@@ -46,6 +51,12 @@ function varianteSituacao(situacao: SituacaoCampanha) {
 
 export type ListaCampanhasProps = {
   campanhas: Campanha[];
+  /** Endereço base da API, para baixar as miniaturas. */
+  base: string;
+  /** Token da sessão, enviado ao baixar as miniaturas. */
+  token: string;
+  /** Abre a pré-visualização “como na web” ao clicar numa linha. Padrão: true. */
+  previa?: boolean;
   /** Colunas exibidas, na ordem dada. Padrão: todas. */
   colunas?: ColunaCampanha[];
   /** Mostra o campo de busca por título e subtítulo. Padrão: true. */
@@ -62,6 +73,9 @@ export type ListaCampanhasProps = {
 
 export function ListaCampanhas({
   campanhas,
+  base,
+  token,
+  previa = true,
   colunas = TODAS_AS_COLUNAS,
   busca = true,
   tamanhoPagina = 20,
@@ -71,19 +85,25 @@ export function ListaCampanhas({
 }: ListaCampanhasProps) {
   const [pagina, setPagina] = useState(1);
   const [termo, setTermo] = useState("");
+  const [de, setDe] = useState("");
+  const [ate, setAte] = useState("");
+  const [aberta, setAberta] = useState<Campanha | null>(null);
   const lista = useRef<HTMLDivElement>(null);
   const referencia = hoje ?? hojeIso();
 
   const visiveis = useMemo(
-    () => filtrarCampanhas(ordenarCampanhas(campanhas, referencia), termo),
-    [campanhas, referencia, termo],
+    () => filtrarPorPeriodo(filtrarCampanhas(ordenarCampanhas(campanhas, referencia), termo), de, ate),
+    [campanhas, referencia, termo, de, ate],
   );
+  const intervaloOk = intervaloValido(de, ate);
+  const filtrando = Boolean(termo.trim() || de || ate);
 
   const total = visiveis.length;
   const paginas = Math.max(1, Math.ceil(total / tamanhoPagina));
   const atual = Math.min(pagina, paginas);
   const inicio = (atual - 1) * tamanhoPagina;
   const fatia = visiveis.slice(inicio, inicio + tamanhoPagina);
+  const imagens = useImagensCampanha(base, token, fatia);
 
   function irPara(proxima: number) {
     setPagina(Math.min(Math.max(proxima, 1), paginas));
@@ -95,7 +115,21 @@ export function ListaCampanhas({
       case "titulo":
         return (
           <>
-            <span className="font-semibold text-foreground">{campanha.titulo}</span>
+            {previa ? (
+              <button
+                type="button"
+                data-abrir
+                className="text-left font-semibold text-foreground underline-offset-2 hover:underline focus-visible:underline"
+                onClick={(evento) => {
+                  evento.stopPropagation();
+                  setAberta(campanha);
+                }}
+              >
+                {campanha.titulo}
+              </button>
+            ) : (
+              <span className="font-semibold text-foreground">{campanha.titulo}</span>
+            )}
             {campanha.subtitulo ? (
               <span className="block text-sm text-muted-foreground">{campanha.subtitulo}</span>
             ) : null}
@@ -107,8 +141,16 @@ export function ListaCampanhas({
         const situacao = situacaoDaCampanha(campanha, referencia);
         return <Badge variant={varianteSituacao(situacao)}>{ROTULO_SITUACAO[situacao]}</Badge>;
       }
-      case "folder":
-        return campanha.temImagem ? "Sim" : "Não";
+      case "folder": {
+        const url = imagens[campanha.id];
+        return url ? (
+          <img src={url} alt={`Folder da campanha ${campanha.titulo}`} className="h-10 w-16 rounded object-cover" />
+        ) : (
+          <div className="flex h-10 w-16 items-center justify-center rounded bg-secondary text-xs text-muted-foreground">
+            Sem folder
+          </div>
+        );
+      }
       case "web":
         return campanha.exibirNaWeb ? "Sim" : "Não";
     }
@@ -136,7 +178,43 @@ export function ListaCampanhas({
               }}
             />
           </div>
+          <div className="flex w-44 max-w-full flex-col gap-1">
+            <label htmlFor="campanhas-de" className="text-sm font-medium text-foreground">
+              De
+            </label>
+            <input
+              id="campanhas-de"
+              type="date"
+              style={controle}
+              value={de}
+              onChange={(evento) => {
+                setDe(evento.target.value);
+                setPagina(1);
+              }}
+            />
+          </div>
+          <div className="flex w-44 max-w-full flex-col gap-1">
+            <label htmlFor="campanhas-ate" className="text-sm font-medium text-foreground">
+              Até
+            </label>
+            <input
+              id="campanhas-ate"
+              type="date"
+              style={controle}
+              aria-invalid={intervaloOk ? undefined : true}
+              value={ate}
+              onChange={(evento) => {
+                setAte(evento.target.value);
+                setPagina(1);
+              }}
+            />
+          </div>
         </div>
+      ) : null}
+      {!intervaloOk ? (
+        <p role="alert" className="shrink-0 px-4 pt-2 text-sm text-destructive">
+          A data final não pode ser anterior à inicial.
+        </p>
       ) : null}
       {termo.trim() ? (
         <p className="shrink-0 px-4 pt-2 text-sm text-muted-foreground">Resultados para “{termo.trim()}”.</p>
@@ -157,12 +235,23 @@ export function ListaCampanhas({
             {fatia.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={colunas.length} className="py-8 text-muted-foreground">
-                  {termo.trim() ? "Nenhuma campanha encontrada." : vazio}
+                  {filtrando ? "Nenhuma campanha encontrada." : vazio}
                 </TableCell>
               </TableRow>
             ) : (
               fatia.map((campanha) => (
-                <TableRow key={campanha.id}>
+                <TableRow
+                  key={campanha.id}
+                  className={previa ? "cursor-pointer" : undefined}
+                  onClick={
+                    previa
+                      ? (evento) => {
+                          evento.currentTarget.querySelector<HTMLButtonElement>("button[data-abrir]")?.focus();
+                          setAberta(campanha);
+                        }
+                      : undefined
+                  }
+                >
                   {colunas.map((coluna) => (
                     <TableCell key={coluna}>{celula(coluna, campanha)}</TableCell>
                   ))}
@@ -206,6 +295,23 @@ export function ListaCampanhas({
             </nav>
           ) : null}
         </CardFooter>
+      ) : null}
+      {previa ? (
+        <Dialog
+          open={aberta !== null}
+          onOpenChange={(aberto) => {
+            if (!aberto) setAberta(null);
+          }}
+        >
+          <DialogContent>
+            <DialogTitle className="sr-only">Pré-visualização na web: {aberta?.titulo}</DialogTitle>
+            <DialogDescription className="sr-only">Como a campanha aparece para o cidadão.</DialogDescription>
+            {aberta && !aberta.exibirNaWeb ? (
+              <p className="mb-3 text-sm font-medium text-foreground">Esta campanha não aparece na web.</p>
+            ) : null}
+            {aberta ? <CampanhaWeb campanha={aberta} imagemUrl={imagens[aberta.id] ?? null} /> : null}
+          </DialogContent>
+        </Dialog>
       ) : null}
     </Card>
   );

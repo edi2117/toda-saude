@@ -52,7 +52,7 @@ export default function PaginaCampanhas() {
         </Button>
       </div>
       {erro ? <p className="mb-3 text-sm text-destructive" role="alert">{erro}</p> : null}
-      <ListaCampanhas campanhas={campanhas} />
+      <ListaCampanhas campanhas={campanhas} base={urlDaApiPublica()} token={sessao.token} />
     </>
   );
 }
