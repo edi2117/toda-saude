@@ -63,16 +63,9 @@ test("formulário traz os campos, a legenda do folder e sem required", () => {
   assert.ok(novo.includes("mostrarAviso(resposta.mensagem)"));
 });
 
-test("critério 4: o login volta pelas rotas da lista e mantém o redirect_uri igual", () => {
-  assert.ok(sessao.includes("/^\\/cadastros\\/profissionais(\\/|$)/"));
-  assert.ok(sessao.includes("/^\\/cadastros\\/campanhas(\\/|$)/"));
+test("critério 4: a sessão redireciona para /entrar sem redirect externo", () => {
+  assert.equal(sessao.includes("ENTRADAS"), false);
   assert.equal(sessao.includes("const REDIRECT"), false);
-  const linhas = sessao
-    .split("\n")
-    .filter((linha) => linha.includes("redirect_uri"));
-  assert.equal(linhas.length, 2);
-  for (const linha of linhas) {
-    assert.ok(linha.includes("redirectAtual()"), linha);
-  }
-  assert.ok(sessao.includes("if (codigo && rotaDeEntrada(atual.pathname))"));
+  assert.equal(sessao.includes("redirect_uri"), false);
+  assert.ok(sessao.includes('window.location.assign("/entrar")'));
 });

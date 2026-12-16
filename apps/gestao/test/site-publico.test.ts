@@ -97,8 +97,12 @@ test("cadastro e contato não afirmam envio", () => {
 
 test("o site público não envia senha nem formulário", () => {
   const raiz = fileURLToPath(new URL("../app/(publico)/", import.meta.url));
+  const formulariosAuth = [
+    join("entrar", "formulario.tsx"),
+    join("entrar", "esqueci", "formulario.tsx"),
+  ];
   for (const arquivo of arquivos(raiz)) {
-    if (arquivo.endsWith(`${join("entrar", "formulario.tsx")}`)) continue;
+    if (formulariosAuth.some((sufixo) => arquivo.endsWith(sufixo))) continue;
     const fonte = readFileSync(arquivo, "utf8");
     for (const trecho of proibidos) {
       assert.equal(fonte.includes(trecho), false, `${arquivo} contém ${trecho}`);
