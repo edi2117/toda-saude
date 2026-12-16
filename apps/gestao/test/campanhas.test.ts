@@ -83,6 +83,15 @@ test("critério 5: clicar na linha abre o modal com a campanha como na web", () 
   assert.ok(componente.includes("previa = true"));
 });
 
+test("critério 5: ao fechar o modal a lista devolve o foco ao botão do título (o Radix só devolve ao DialogTrigger)", () => {
+  assert.ok(componente.includes("retornoFoco"));
+  assert.ok(componente.includes("onCloseAutoFocus"));
+  assert.ok(componente.includes("evento.preventDefault()"));
+  assert.ok(componente.includes("retornoFoco.current?.focus()"));
+  // as duas portas de entrada guardam o botão: o clique no botão e o clique na linha
+  assert.equal((componente.match(/retornoFoco\.current = /g) ?? []).length, 2);
+});
+
 test("critério 4: o cliente exporta baixarImagemCampanha e pede /campanhas/:id/imagem com o token", () => {
   assert.ok(indiceCliente.includes("baixarImagemCampanha"));
   assert.ok(clienteCampanhas.includes("export async function baixarImagemCampanha"));
