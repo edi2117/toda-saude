@@ -51,3 +51,29 @@ export function listarCampanhas(base: string, token: string) {
 export function criarCampanha(base: string, token: string, formulario: FormData) {
   return pedir<Campanha>(base, "/campanhas", token, { method: "POST", corpo: formulario });
 }
+
+export async function baixarImagemCampanha(
+  base: string,
+  token: string,
+  id: string,
+): Promise<Resposta<Blob>> {
+  let resposta: Response;
+  try {
+    resposta = await fetch(urlDaApi(base, `/campanhas/${encodeURIComponent(id)}/imagem`), {
+      headers: { authorization: `Bearer ${token}` },
+    });
+  } catch {
+    return { ok: false, status: 0, mensagem: "A API ainda não respondeu." };
+  }
+  if (!resposta.ok) {
+    let mensagem = "A API ainda não respondeu.";
+    try {
+      const json = (await resposta.json()) as { mensagem?: unknown };
+      if (typeof json.mensagem === "string") mensagem = json.mensagem;
+    } catch {
+      // corpo que não é JSON mantém a mensagem padrão
+    }
+    return { ok: false, status: resposta.status, mensagem };
+  }
+  return { ok: true, status: resposta.status, corpo: await resposta.blob() };
+}

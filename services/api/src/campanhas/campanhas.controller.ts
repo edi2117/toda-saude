@@ -2,11 +2,14 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpException,
   Inject,
+  Param,
   Post,
+  StreamableFile,
   UploadedFile,
   UseFilters,
   UseGuards,
@@ -22,6 +25,7 @@ import {
   type ArquivoRecebido,
   carregarCorpoCampanha,
   criarCampanha,
+  lerImagemCampanha,
   listarCampanhas,
 } from "./campanhas.service.ts";
 import { ImagemInvalidaFilter } from "./imagem.filter.ts";
@@ -37,6 +41,16 @@ export class CampanhasController {
   @Get("campanhas")
   listar(@Headers("authorization") autorizacao?: string) {
     return this.chamar(() => listarCampanhas(autorizacao, this.deps()));
+  }
+
+  @Get("campanhas/:id/imagem")
+  @Header("Cache-Control", "private, max-age=300")
+  @Header("X-Content-Type-Options", "nosniff")
+  async imagem(@Param("id") id: string, @Headers("authorization") autorizacao?: string) {
+    const { bytes, tipo } = await this.chamar(() =>
+      lerImagemCampanha({ autorizacao, id }, this.deps()),
+    );
+    return new StreamableFile(bytes, { type: tipo, length: bytes.length });
   }
 
   @Post("campanhas")

@@ -5,6 +5,14 @@ import { test } from "node:test";
 
 const novo = readFileSync("apps/gestao/app/cadastros/campanhas/novo/page.tsx", "utf8");
 const lista = readFileSync("apps/gestao/app/cadastros/campanhas/page.tsx", "utf8");
+const componente = readFileSync("apps/gestao/components/lista-campanhas.tsx", "utf8");
+const auxiliares = readFileSync("apps/gestao/lib/campanhas.ts", "utf8");
+const clienteCampanhas = readFileSync("packages/api-client/src/campanhas.ts", "utf8");
+const indiceCliente = readFileSync("packages/api-client/src/index.ts", "utf8");
+const dialogo = readFileSync("apps/gestao/components/ui/dialog.tsx", "utf8");
+const pacoteGestao = readFileSync("apps/gestao/package.json", "utf8");
+const campanhaWeb = readFileSync("apps/gestao/components/campanha-web.tsx", "utf8");
+const hookImagens = readFileSync("apps/gestao/components/use-imagens-campanha.ts", "utf8");
 const aviso = readFileSync("apps/gestao/app/aviso.tsx", "utf8");
 const layout = readFileSync("apps/gestao/app/layout.tsx", "utf8");
 const sessao = readFileSync("apps/gestao/app/cadastros/profissionais/sessao.ts", "utf8");
@@ -32,13 +40,78 @@ test("critério 3: o botão fica inativo antes do await e volta em caso de falha
   assert.ok(novo.includes("setGravando(false)"));
 });
 
-test("lista mostra as colunas, o estado vazio e formata a data em DD/MM/AAAA", () => {
-  assert.ok(lista.includes("Nenhuma campanha cadastrada."));
+test("a página usa o componente ListaCampanhas e o botão Nova campanha", () => {
+  assert.ok(lista.includes('import { ListaCampanhas } from "@/components/lista-campanhas"'));
+  assert.ok(lista.includes("<ListaCampanhas campanhas={campanhas} base={urlDaApiPublica()} token={sessao.token} />"));
   assert.ok(lista.includes("Nova campanha"));
-  assert.ok(lista.includes("Folder"));
-  assert.ok(lista.includes("Exibir na web"));
-  assert.ok(lista.includes('split("-").reverse().join("/")'));
-  assert.equal(lista.includes("YYYY-MM-DD"), false);
+  assert.equal(lista.includes("<table"), false);
+  assert.equal(lista.includes('className="panel"'), false);
+  assert.equal(lista.includes('className="btn'), false);
+});
+
+test("o componente mostra as colunas, o estado vazio e formata a data em DD/MM/AAAA", () => {
+  assert.ok(componente.includes("Nenhuma campanha cadastrada."));
+  assert.ok(componente.includes("Folder"));
+  assert.ok(componente.includes("Exibir na web"));
+  assert.ok(componente.includes("dataBr(campanha.inicio)"));
+  assert.ok(auxiliares.includes('split("-").reverse().join("/")'));
+  assert.equal(componente.includes("YYYY-MM-DD"), false);
+});
+
+test("critério 2: a lista filtra por período com os campos De e Até e avisa o intervalo invertido", () => {
+  assert.equal((componente.match(/type="date"/g) ?? []).length, 2);
+  assert.ok(/>\s*De\s*</.test(componente));
+  assert.ok(/>\s*Até\s*</.test(componente));
+  assert.ok(componente.includes("A data final não pode ser anterior à inicial."));
+  assert.ok(componente.includes("filtrarPorPeriodo("));
+  assert.ok(componente.includes("aria-invalid"));
+});
+
+test("critério 3: a coluna Folder mostra a miniatura carregada pelo hook, ou Sem folder", () => {
+  assert.ok(componente.includes("useImagensCampanha(base, token, fatia)"));
+  assert.ok(componente.includes("alt={`Folder da campanha ${campanha.titulo}`}"));
+  assert.ok(componente.includes("Sem folder"));
+  assert.ok(componente.includes('["folder", "titulo", "periodo", "situacao", "web"]'));
+});
+
+test("critério 5: clicar na linha abre o modal com a campanha como na web", () => {
+  assert.ok(componente.includes('from "@/components/ui/dialog"'));
+  assert.ok(componente.includes("CampanhaWeb"));
+  assert.ok(componente.includes("Esta campanha não aparece na web."));
+  assert.ok(componente.includes("data-abrir"));
+  assert.ok(componente.includes('querySelector<HTMLButtonElement>("button[data-abrir]")'));
+  assert.ok(componente.includes("previa = true"));
+});
+
+test("critério 4: o cliente exporta baixarImagemCampanha e pede /campanhas/:id/imagem com o token", () => {
+  assert.ok(indiceCliente.includes("baixarImagemCampanha"));
+  assert.ok(clienteCampanhas.includes("export async function baixarImagemCampanha"));
+  assert.ok(clienteCampanhas.includes("`/campanhas/${encodeURIComponent(id)}/imagem`"));
+  assert.ok(clienteCampanhas.includes("authorization: `Bearer ${token}`"));
+  assert.ok(clienteCampanhas.includes("await resposta.blob()"));
+});
+
+test("critério 5: ui/dialog.tsx é o Dialog do Radix e o app declara a dependência", () => {
+  assert.ok(dialogo.includes('from "@radix-ui/react-dialog"'));
+  assert.ok(dialogo.includes("export function DialogContent"));
+  assert.ok(dialogo.includes("Fechar"));
+  assert.ok(pacoteGestao.includes('"@radix-ui/react-dialog"'));
+});
+
+test("critério 5: CampanhaWeb mostra o folder em 16:9 e a descrição com quebras de linha", () => {
+  assert.ok(campanhaWeb.includes("whitespace-pre-line"));
+  assert.ok(campanhaWeb.includes("aspect-video"));
+  assert.ok(campanhaWeb.includes("Sem folder"));
+  assert.ok(campanhaWeb.includes("alt={`Folder da campanha ${campanha.titulo}`}"));
+  assert.equal(campanhaWeb.includes("useState"), false);
+});
+
+test("critério 3: o hook baixa só campanhas com imagem e revoga os endereços temporários", () => {
+  assert.ok(hookImagens.startsWith('"use client"'));
+  assert.ok(hookImagens.includes("baixarImagemCampanha(base, token, id)"));
+  assert.ok(hookImagens.includes(".filter((c) => c.temImagem)"));
+  assert.ok(hookImagens.includes("URL.createObjectURL"));
+  assert.ok((hookImagens.match(/URL\.revokeObjectURL/g) ?? []).length >= 2);
 });
 
 test("formulário traz os campos, a legenda do folder e sem required", () => {
