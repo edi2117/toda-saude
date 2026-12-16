@@ -25,3 +25,11 @@ export type {
 
 export { baixarImagemCampanha, criarCampanha, listarCampanhas } from "./campanhas";
 export type { Campanha } from "./campanhas";
+
+export {
+  criarUnidade,
+  listarUnidades,
+  obterUnidade,
+  atualizarUnidade,
+} from "./unidades";
+export type { Unidade } from "./unidades";

@@ -43,6 +43,21 @@ function clienteS3(): S3Client {
   return cliente;
 }
 
+async function lerObjeto(chave: string): Promise<{ bytes: Buffer; tipo: string } | null> {
+  const s3 = clienteS3();
+  const resposta = await s3.send(
+    new GetObjectCommand({ Bucket: BALDE, Key: chave }),
+  );
+  const corpo = resposta.Body as unknown as AsyncIterable<Buffer>;
+  const chunks: Buffer[] = [];
+  for await (const chunk of corpo) {
+    chunks.push(chunk);
+  }
+  const bytes = Buffer.concat(chunks);
+  const tipo = (resposta.ContentType as string) ?? "application/octet-stream";
+  return { bytes, tipo };
+}
+
 export function minioDaCampanha(): PortasArquivo {
   return {
     async guardar(entrada) {
@@ -76,6 +91,11 @@ export function minioDaCampanha(): PortasArquivo {
         if (falha.name === "NoSuchKey" || falha.$metadata?.httpStatusCode === 404) return null;
         throw erro;
       }
+    },
+
+    async obter(entrada) {
+      exigirChaveDaCampanha(entrada.chave);
+      return lerObjeto(entrada.chave);
     },
   };
 }
