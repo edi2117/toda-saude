@@ -67,6 +67,25 @@ test("critério 2: a lista filtra por período com os campos De e Até e avisa o
   assert.ok(componente.includes("aria-invalid"));
 });
 
+test("o filtro tem os botões Buscar e Limpar e só age ao enviar o formulário", () => {
+  assert.ok(componente.includes("<form"));
+  assert.ok(componente.includes("onSubmit={buscar}"));
+  assert.ok(componente.includes('type="submit"'));
+  assert.ok(/Buscar\s*<\/Button>/.test(componente));
+  assert.ok(/Limpar\s*<\/Button>/.test(componente));
+  assert.ok(componente.includes("onClick={limpar}"));
+  // os campos escrevem no rascunho; a lista só lê o filtro aplicado
+  assert.ok(componente.includes("setFiltro(rascunho)"));
+  assert.ok(componente.includes("setRascunho(SEM_FILTRO)"));
+  assert.ok(componente.includes("setFiltro(SEM_FILTRO)"));
+  assert.equal(componente.includes("setTermo("), false);
+});
+
+test("a lista mostra 15 campanhas por página por padrão", () => {
+  assert.ok(componente.includes("tamanhoPagina = 15"));
+  assert.equal(componente.includes("tamanhoPagina = 20"), false);
+});
+
 test("critério 3: a coluna Folder mostra a miniatura carregada pelo hook, ou Sem folder", () => {
   assert.ok(componente.includes("useImagensCampanha(base, token, fatia)"));
   assert.ok(componente.includes("alt={`Folder da campanha ${campanha.titulo}`}"));
