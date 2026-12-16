@@ -9,6 +9,8 @@ const componente = readFileSync("apps/gestao/components/lista-campanhas.tsx", "u
 const auxiliares = readFileSync("apps/gestao/lib/campanhas.ts", "utf8");
 const clienteCampanhas = readFileSync("packages/api-client/src/campanhas.ts", "utf8");
 const indiceCliente = readFileSync("packages/api-client/src/index.ts", "utf8");
+const dialogo = readFileSync("apps/gestao/components/ui/dialog.tsx", "utf8");
+const pacoteGestao = readFileSync("apps/gestao/package.json", "utf8");
 const aviso = readFileSync("apps/gestao/app/aviso.tsx", "utf8");
 const layout = readFileSync("apps/gestao/app/layout.tsx", "utf8");
 const sessao = readFileSync("apps/gestao/app/cadastros/profissionais/sessao.ts", "utf8");
@@ -58,6 +60,13 @@ test("critério 4: o cliente exporta baixarImagemCampanha e pede /campanhas/:id/
   assert.ok(clienteCampanhas.includes("`/campanhas/${encodeURIComponent(id)}/imagem`"));
   assert.ok(clienteCampanhas.includes("authorization: `Bearer ${token}`"));
   assert.ok(clienteCampanhas.includes("await resposta.blob()"));
+});
+
+test("critério 5: ui/dialog.tsx é o Dialog do Radix e o app declara a dependência", () => {
+  assert.ok(dialogo.includes('from "@radix-ui/react-dialog"'));
+  assert.ok(dialogo.includes("export function DialogContent"));
+  assert.ok(dialogo.includes("Fechar"));
+  assert.ok(pacoteGestao.includes('"@radix-ui/react-dialog"'));
 });
 
 test("formulário traz os campos, a legenda do folder e sem required", () => {

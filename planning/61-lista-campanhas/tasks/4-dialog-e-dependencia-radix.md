@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 
 # Task 4: `ui/dialog.tsx` e a dependência do Radix
 
