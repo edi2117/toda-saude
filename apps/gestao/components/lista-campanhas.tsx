@@ -88,6 +88,9 @@ export function ListaCampanhas({
   const [de, setDe] = useState("");
   const [ate, setAte] = useState("");
   const [aberta, setAberta] = useState<Campanha | null>(null);
+  // O Radix só devolve o foco ao DialogTrigger, e aqui o modal abre por estado: guardamos quem
+  // tinha o foco (o botão do título) e devolvemos nós mesmos ao fechar.
+  const retornoFoco = useRef<HTMLElement | null>(null);
   const lista = useRef<HTMLDivElement>(null);
   const referencia = hoje ?? hojeIso();
 
@@ -122,6 +125,7 @@ export function ListaCampanhas({
                 className="text-left font-semibold text-foreground underline-offset-2 hover:underline focus-visible:underline"
                 onClick={(evento) => {
                   evento.stopPropagation();
+                  retornoFoco.current = evento.currentTarget;
                   setAberta(campanha);
                 }}
               >
@@ -246,7 +250,9 @@ export function ListaCampanhas({
                   onClick={
                     previa
                       ? (evento) => {
-                          evento.currentTarget.querySelector<HTMLButtonElement>("button[data-abrir]")?.focus();
+                          const botao = evento.currentTarget.querySelector<HTMLButtonElement>("button[data-abrir]");
+                          botao?.focus();
+                          retornoFoco.current = botao;
                           setAberta(campanha);
                         }
                       : undefined
@@ -303,7 +309,12 @@ export function ListaCampanhas({
             if (!aberto) setAberta(null);
           }}
         >
-          <DialogContent>
+          <DialogContent
+            onCloseAutoFocus={(evento) => {
+              evento.preventDefault();
+              retornoFoco.current?.focus();
+            }}
+          >
             <DialogTitle className="sr-only">Pré-visualização na web: {aberta?.titulo}</DialogTitle>
             <DialogDescription className="sr-only">Como a campanha aparece para o cidadão.</DialogDescription>
             {aberta && !aberta.exibirNaWeb ? (
