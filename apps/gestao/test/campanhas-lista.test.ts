@@ -3,7 +3,9 @@ import { test } from "node:test";
 import {
   dataBr,
   filtrarCampanhas,
+  filtrarPorPeriodo,
   hojeIso,
+  intervaloValido,
   ordenarCampanhas,
   situacaoDaCampanha,
 } from "../lib/campanhas.ts";
@@ -51,4 +53,39 @@ test("a busca ignora acento e caixa e olha título e subtítulo", () => {
 test("formata a data em DD/MM/AAAA e o dia local em AAAA-MM-DD", () => {
   assert.equal(dataBr("2026-12-05"), "05/12/2026");
   assert.equal(hojeIso(new Date(2026, 0, 9)), "2026-01-09");
+});
+
+const periodos = [
+  { id: "a", inicio: "2026-12-01", fim: "2026-12-10" },
+  { id: "b", inicio: "2026-12-10", fim: "2026-12-20" },
+  { id: "c", inicio: "2026-12-21", fim: "2026-12-31" },
+  { id: "d", inicio: "2026-11-01", fim: "2027-02-01" },
+];
+
+function ids(campanhas: { id: string }[]) {
+  return campanhas.map((campanha) => campanha.id);
+}
+
+test("o período filtra por sobreposição, com os extremos inclusos", () => {
+  // termina no dia De: entra. Começa no dia Até: entra.
+  assert.deepEqual(ids(filtrarPorPeriodo(periodos, "2026-12-10", "2026-12-10")), ["a", "b", "d"]);
+  // termina um dia antes de De e começa um dia depois de Até: ficam de fora.
+  assert.deepEqual(ids(filtrarPorPeriodo(periodos, "2026-12-11", "2026-12-20")), ["b", "d"]);
+  assert.deepEqual(ids(filtrarPorPeriodo(periodos, "2026-12-11", "2026-12-20")).includes("a"), false);
+  assert.deepEqual(ids(filtrarPorPeriodo(periodos, "2026-12-21", "2026-12-21")), ["c", "d"]);
+  assert.deepEqual(ids(filtrarPorPeriodo(periodos, "2026-12-01", "2026-12-09")), ["a", "d"]);
+});
+
+test("com só De ou só Até o outro lado fica aberto, e sem nenhum devolve tudo", () => {
+  assert.deepEqual(ids(filtrarPorPeriodo(periodos, "2026-12-21", "")), ["c", "d"]);
+  assert.deepEqual(ids(filtrarPorPeriodo(periodos, "", "2026-11-30")), ["d"]);
+  assert.deepEqual(ids(filtrarPorPeriodo(periodos, "", "")), ["a", "b", "c", "d"]);
+});
+
+test("intervalo invertido é inválido e não filtra nada", () => {
+  assert.equal(intervaloValido("2026-12-10", "2026-12-01"), false);
+  assert.equal(intervaloValido("2026-12-10", "2026-12-10"), true);
+  assert.equal(intervaloValido("2026-12-10", ""), true);
+  assert.equal(intervaloValido("", ""), true);
+  assert.deepEqual(ids(filtrarPorPeriodo(periodos, "2026-12-10", "2026-12-01")), ["a", "b", "c", "d"]);
 });

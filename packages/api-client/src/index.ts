@@ -23,5 +23,5 @@ export type {
   Resposta,
 } from "./profissionais";
 
-export { criarCampanha, listarCampanhas } from "./campanhas";
+export { baixarImagemCampanha, criarCampanha, listarCampanhas } from "./campanhas";
 export type { Campanha } from "./campanhas";

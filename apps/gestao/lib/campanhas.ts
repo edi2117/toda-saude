@@ -52,3 +52,17 @@ export function filtrarCampanhas<T extends { titulo: string; subtitulo: string }
   if (!busca) return campanhas;
   return campanhas.filter((campanha) => semAcento(`${campanha.titulo} ${campanha.subtitulo}`).includes(busca));
 }
+
+export function intervaloValido(de: string, ate: string) {
+  return !(de && ate && de > ate);
+}
+
+// As datas são AAAA-MM-DD (valor do input date e formato da API), então comparam como texto.
+export function filtrarPorPeriodo<T extends { inicio: string; fim: string }>(
+  campanhas: T[],
+  de: string,
+  ate: string,
+): T[] {
+  if (!intervaloValido(de, ate)) return campanhas;
+  return campanhas.filter((campanha) => (!de || campanha.fim >= de) && (!ate || campanha.inicio <= ate));
+}

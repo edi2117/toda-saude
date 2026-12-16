@@ -7,6 +7,8 @@ const novo = readFileSync("apps/gestao/app/cadastros/campanhas/novo/page.tsx", "
 const lista = readFileSync("apps/gestao/app/cadastros/campanhas/page.tsx", "utf8");
 const componente = readFileSync("apps/gestao/components/lista-campanhas.tsx", "utf8");
 const auxiliares = readFileSync("apps/gestao/lib/campanhas.ts", "utf8");
+const clienteCampanhas = readFileSync("packages/api-client/src/campanhas.ts", "utf8");
+const indiceCliente = readFileSync("packages/api-client/src/index.ts", "utf8");
 const aviso = readFileSync("apps/gestao/app/aviso.tsx", "utf8");
 const layout = readFileSync("apps/gestao/app/layout.tsx", "utf8");
 const sessao = readFileSync("apps/gestao/app/cadastros/profissionais/sessao.ts", "utf8");
@@ -48,6 +50,14 @@ test("o componente mostra as colunas, o estado vazio e formata a data em DD/MM/A
   assert.ok(componente.includes("dataBr(campanha.inicio)"));
   assert.ok(auxiliares.includes('split("-").reverse().join("/")'));
   assert.equal(componente.includes("YYYY-MM-DD"), false);
+});
+
+test("critério 4: o cliente exporta baixarImagemCampanha e pede /campanhas/:id/imagem com o token", () => {
+  assert.ok(indiceCliente.includes("baixarImagemCampanha"));
+  assert.ok(clienteCampanhas.includes("export async function baixarImagemCampanha"));
+  assert.ok(clienteCampanhas.includes("`/campanhas/${encodeURIComponent(id)}/imagem`"));
+  assert.ok(clienteCampanhas.includes("authorization: `Bearer ${token}`"));
+  assert.ok(clienteCampanhas.includes("await resposta.blob()"));
 });
 
 test("formulário traz os campos, a legenda do folder e sem required", () => {

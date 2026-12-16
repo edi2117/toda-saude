@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 
 # Task 3: Cliente `baixarImagemCampanha` e filtro de período
 
