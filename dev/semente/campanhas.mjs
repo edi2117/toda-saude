@@ -174,6 +174,58 @@ const campanhas = [
   },
 ];
 
+// Campanhas extras só para exercitar a paginação (a lista mostra 15 por página): com as 12 acima
+// somam 36, ou seja, 3 páginas. Datas escalonadas a partir de hoje, geradas de forma determinística.
+const PALETAS = [
+  [[30, 136, 229], [187, 222, 251]],
+  [[67, 160, 71], [200, 230, 201]],
+  [[251, 140, 0], [255, 224, 178]],
+  [[216, 27, 96], [248, 187, 208]],
+  [[123, 31, 162], [225, 190, 231]],
+  [[0, 172, 193], [178, 235, 242]],
+  [[198, 40, 40], [255, 205, 210]],
+  [[84, 110, 122], [176, 190, 197]],
+];
+
+const EXTRAS = [
+  ["Saúde da mulher: pré-natal em dia", "Primeira consulta até a 12ª semana"],
+  ["Puericultura: consulta do bebê", "Peso, altura e desenvolvimento"],
+  ["Mamografia: rastreamento", "Mulheres de 50 a 69 anos"],
+  ["Citologia: exame preventivo", "Mulheres de 25 a 64 anos"],
+  ["Saúde mental: acolhimento", "Escuta qualificada nas unidades"],
+  ["Cuidado com a pessoa idosa", "Avaliação multidimensional"],
+  ["Combate à obesidade infantil", "Orientação alimentar nas escolas"],
+  ["Vacinação contra o HPV", "Meninas e meninos de 9 a 14 anos"],
+  ["Vacinação contra a covid-19", "Reforço para grupos prioritários"],
+  ["Prevenção de acidentes domésticos", "Orientação para famílias com crianças"],
+  ["Hanseníase: busca ativa", "Exame de contatos e orientação"],
+  ["Tuberculose: tratamento supervisionado", "Acompanhamento diário"],
+  ["Saúde do trabalhador", "Exames e orientação nas empresas"],
+  ["Planejamento familiar", "Métodos contraceptivos e orientação"],
+  ["Aleitamento materno", "Apoio e orientação às gestantes"],
+  ["Saúde do adolescente", "Rodas de conversa nas escolas"],
+  ["Prevenção do câncer de pele", "Avaliação de lesões suspeitas"],
+  ["Doação de órgãos", "Informação e esclarecimento"],
+  ["Qualidade da água", "Orientação sobre filtragem e cloração"],
+  ["Cuidado com a asma", "Controle e uso correto da bombinha"],
+  ["Saúde ocular na escola", "Triagem de acuidade visual"],
+  ["Prevenção da dengue no verão", "Vistoria de quintais e terrenos"],
+  ["Cuidado com a coluna", "Orientação postural e exercícios"],
+  ["Alimentação saudável", "Hortas comunitárias e oficinas"],
+].map(([titulo, subtitulo], i) => {
+  const comeco = -150 + i * 11;
+  return {
+    titulo,
+    subtitulo,
+    descricao: `${subtitulo}. Procure a unidade de saúde mais próxima ou fale com o agente comunitário.`,
+    inicio: iso(comeco),
+    fim: iso(comeco + 20 + (i % 5) * 9),
+    exibirNaWeb: i % 3 !== 0,
+    cores: PALETAS[i % PALETAS.length],
+  };
+});
+campanhas.push(...EXTRAS);
+
 async function json(resposta) {
   const texto = await resposta.text();
   try {

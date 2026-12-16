@@ -49,6 +49,9 @@ function varianteSituacao(situacao: SituacaoCampanha) {
   return "default" as const;
 }
 
+type Filtro = { termo: string; de: string; ate: string };
+const SEM_FILTRO: Filtro = { termo: "", de: "", ate: "" };
+
 export type ListaCampanhasProps = {
   campanhas: Campanha[];
   /** Endereço base da API, para baixar as miniaturas. */
@@ -61,7 +64,7 @@ export type ListaCampanhasProps = {
   colunas?: ColunaCampanha[];
   /** Mostra o campo de busca por título e subtítulo. Padrão: true. */
   busca?: boolean;
-  /** Linhas por página. Padrão: 20. */
+  /** Linhas por página. Padrão: 15. */
   tamanhoPagina?: number;
   /** Legenda da tabela, lida por leitor de tela. */
   legenda?: string;
@@ -78,15 +81,15 @@ export function ListaCampanhas({
   previa = true,
   colunas = TODAS_AS_COLUNAS,
   busca = true,
-  tamanhoPagina = 20,
+  tamanhoPagina = 15,
   legenda = "Lista de campanhas",
   vazio = "Nenhuma campanha cadastrada.",
   hoje,
 }: ListaCampanhasProps) {
   const [pagina, setPagina] = useState(1);
-  const [termo, setTermo] = useState("");
-  const [de, setDe] = useState("");
-  const [ate, setAte] = useState("");
+  // `rascunho` é o que está nos campos; `filtro` é o que a lista aplica, e só muda em Buscar ou Limpar.
+  const [rascunho, setRascunho] = useState<Filtro>(SEM_FILTRO);
+  const [filtro, setFiltro] = useState<Filtro>(SEM_FILTRO);
   const [aberta, setAberta] = useState<Campanha | null>(null);
   // O Radix só devolve o foco ao DialogTrigger, e aqui o modal abre por estado: guardamos quem
   // tinha o foco (o botão do título) e devolvemos nós mesmos ao fechar.
@@ -95,11 +98,29 @@ export function ListaCampanhas({
   const referencia = hoje ?? hojeIso();
 
   const visiveis = useMemo(
-    () => filtrarPorPeriodo(filtrarCampanhas(ordenarCampanhas(campanhas, referencia), termo), de, ate),
-    [campanhas, referencia, termo, de, ate],
+    () =>
+      filtrarPorPeriodo(
+        filtrarCampanhas(ordenarCampanhas(campanhas, referencia), filtro.termo),
+        filtro.de,
+        filtro.ate,
+      ),
+    [campanhas, referencia, filtro],
   );
-  const intervaloOk = intervaloValido(de, ate);
-  const filtrando = Boolean(termo.trim() || de || ate);
+  const intervaloOk = intervaloValido(rascunho.de, rascunho.ate);
+  const filtrando = Boolean(filtro.termo.trim() || filtro.de || filtro.ate);
+  const podeLimpar = filtrando || Boolean(rascunho.termo || rascunho.de || rascunho.ate);
+
+  function buscar(evento: React.FormEvent) {
+    evento.preventDefault();
+    setFiltro(rascunho);
+    setPagina(1);
+  }
+
+  function limpar() {
+    setRascunho(SEM_FILTRO);
+    setFiltro(SEM_FILTRO);
+    setPagina(1);
+  }
 
   const total = visiveis.length;
   const paginas = Math.max(1, Math.ceil(total / tamanhoPagina));
@@ -163,7 +184,13 @@ export function ListaCampanhas({
   return (
     <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {busca ? (
-        <div className="flex shrink-0 flex-wrap items-end gap-3 px-4 pt-4 pb-1.25">
+        <form
+          role="search"
+          aria-label="Filtrar campanhas"
+          noValidate
+          onSubmit={buscar}
+          className="flex shrink-0 flex-wrap items-end gap-3 px-4 pt-4 pb-1.25"
+        >
           <div className="flex w-64 max-w-full flex-col gap-1">
             <label htmlFor="busca-campanhas" className="text-sm font-medium text-foreground">
               Busca
@@ -175,11 +202,8 @@ export function ListaCampanhas({
               maxLength={200}
               placeholder="Título ou subtítulo"
               style={controle}
-              value={termo}
-              onChange={(evento) => {
-                setTermo(evento.target.value);
-                setPagina(1);
-              }}
+              value={rascunho.termo}
+              onChange={(evento) => setRascunho((atual) => ({ ...atual, termo: evento.target.value }))}
             />
           </div>
           <div className="flex w-44 max-w-full flex-col gap-1">
@@ -190,11 +214,8 @@ export function ListaCampanhas({
               id="campanhas-de"
               type="date"
               style={controle}
-              value={de}
-              onChange={(evento) => {
-                setDe(evento.target.value);
-                setPagina(1);
-              }}
+              value={rascunho.de}
+              onChange={(evento) => setRascunho((atual) => ({ ...atual, de: evento.target.value }))}
             />
           </div>
           <div className="flex w-44 max-w-full flex-col gap-1">
@@ -206,22 +227,27 @@ export function ListaCampanhas({
               type="date"
               style={controle}
               aria-invalid={intervaloOk ? undefined : true}
-              value={ate}
-              onChange={(evento) => {
-                setAte(evento.target.value);
-                setPagina(1);
-              }}
+              value={rascunho.ate}
+              onChange={(evento) => setRascunho((atual) => ({ ...atual, ate: evento.target.value }))}
             />
           </div>
-        </div>
+          <div className="flex gap-2">
+            <Button type="submit" size="lg">
+              Buscar
+            </Button>
+            <Button type="button" variant="outline" size="lg" disabled={!podeLimpar} onClick={limpar}>
+              Limpar
+            </Button>
+          </div>
+        </form>
       ) : null}
       {!intervaloOk ? (
         <p role="alert" className="shrink-0 px-4 pt-2 text-sm text-destructive">
           A data final não pode ser anterior à inicial.
         </p>
       ) : null}
-      {termo.trim() ? (
-        <p className="shrink-0 px-4 pt-2 text-sm text-muted-foreground">Resultados para “{termo.trim()}”.</p>
+      {filtro.termo.trim() ? (
+        <p className="shrink-0 px-4 pt-2 text-sm text-muted-foreground">Resultados para “{filtro.termo.trim()}”.</p>
       ) : null}
       <div ref={lista} className="min-h-0 min-w-0 flex-1 overflow-auto">
         <Table className="w-max min-w-full">
