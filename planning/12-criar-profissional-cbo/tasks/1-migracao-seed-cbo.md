@@ -19,7 +19,7 @@ Spec sections: `### Dados`, the migration paragraphs of `## Migrations & compati
 
 In: `services/api/db/001_profissional.sql`, `services/api/src/db/migrate.ts`, `services/api/src/db/pool.ts`, the `pg` dependency, and the bootstrap call in `services/api/src/main.ts`. Seed the 83 CSV rows. A failed CSV read rolls the transaction back and the process does not listen.
 
-Out: HTTP routes, Zod, CBO derivation, Keycloak, screens, and `packages/api-client`.
+Out: HTTP routes, Zod, CBO derivation, the authentication service, screens, and `packages/api-client`.
 
 ## Verification
 

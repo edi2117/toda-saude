@@ -20,7 +20,7 @@ Quem tem o papel `gestao` cadastra e lê a campanha. Outro papel recebe 403 e na
    - exibir na web: `Informe se a campanha aparece na web.`
    - imagem: `Para exibir na web, a imagem do folder é obrigatória.`, `A imagem aceita no máximo 5 MB.` e `A imagem tem que ser JPEG, PNG ou WebP.`
 3. Dado o clique em `Salvar campanha`, quando o pedido ainda não voltou, então o botão fica inativo. Se a resposta não for sucesso, o botão volta a aceitar clique e o toast mostra a `mensagem`. Se for sucesso, o botão permanece inativo até a lista abrir. Dois pedidos HTTP seguidos criam duas campanhas: o servidor não deduplica; a trava é o botão.
-4. Dado alguém sem sessão que abre `/cadastros/campanhas` ou `/cadastros/campanhas/novo` no navegador, quando conclui o login no Keycloak, então volta para a mesma página que pediu, e não para a lista de profissionais; e quem entra por `/cadastros/profissionais`, `/cadastros/profissionais/novo` ou `/cadastros/profissionais/<id>` continua voltando para a página de origem, como hoje. Em qualquer outra rota, o `?code=` não é trocado.
+4. Dado alguém sem sessão que abre `/cadastros/campanhas` ou `/cadastros/campanhas/novo` no navegador, quando a tela pede a sessão, então não há redirect externo: o login é a tela `/entrar` do app (formulário próprio, token opaco em `sessionStorage`), e `sessao.ts` não ganha lista de rotas nem troca de código de retorno. O comportamento de `/cadastros/profissionais*` não muda.
 
 Fora destes quatro, o contrato também exige, porque foram decididos para o implementador não escolher:
 
@@ -49,15 +49,14 @@ Medidas em 14 dez 2026, contra `origin/main` `b26ac70` (remedidas depois do merg
 - A #39 já está no `main` (`b26ac70`): o `migrar` dela, com `registrada`, `aplicarArquivo`, `VERSAO_FICHA` e `caminhoDaFicha`, e o `002_profissional_ficha.sql` são o ponto de partida, não um merge futuro · `git log --oneline cbdc573..origin/main` · o fim de `## Migrations & compatibilidade` descreve a troca sobre eles · 14/12/2026.
 - Nenhum SQL do `main` cria `schema_migracao`; no banco local a tabela existe porque `001_cadastro_acesso.sql` já rodou · `docker exec todasaude-postgres psql -U todasaude -d todasaude -tAc "select nome from schema_migracao"` · `001_cadastro_acesso.sql`, `001_profissional.sql`, `002_profissional_ficha.sql` · 14/12/2026.
 - `services/api/src/main.ts:11` chama `migrar` no boot e `:13` registra `AppModule.register({ pool, portas: portasDoAmbiente() })` · `git show origin/main:services/api/src/main.ts` · um SQL inválido impede a API de subir · 14/12/2026.
-- `services/api/src/auth/guard.ts:17` e `:22` dão 401 `Sessão inválida.`; `:30` dá 403 `Sem permissão para cadastrar profissional.`; `:113` consulta o Keycloak para resolver o usuário · `git show origin/main:services/api/src/auth/guard.ts` · a mensagem do 403 é fixa hoje, e cada chamada custa uma consulta · 14/12/2026.
+- `services/api/src/auth/guard.ts:17` e `:22` dão 401 `Sessão inválida.`; `:30` dá 403 `Sem permissão para cadastrar profissional.`; `:113` consulta o serviço de autenticação (adaptador `portasDaAutenticacao()`) para resolver o usuário · `git show origin/main:services/api/src/auth/guard.ts` · a mensagem do 403 é fixa hoje, e cada chamada custa uma consulta · 14/12/2026.
 - `services/api/src/profissionais/criar.ts:56-60` valida com `safeParse` e responde 400 com `issues[0].message`; `:126` faz `commit` e `:143-148` grava `auditoria` com `pool.query` **depois** do `commit` · `git show origin/main:services/api/src/profissionais/criar.ts` · a ordem de auditoria daqui não serve para este card · 14/12/2026.
 - `services/api/src/profissionais/criar.ts:43-48` carrega o contrato com import dinâmico (`importarModulo`) porque `packages/contracts` é ESM e o `tsconfig` da API é commonjs · `git show origin/main:services/api/src/profissionais/criar.ts` · o port do contrato da campanha repete o truque · 14/12/2026.
 - `packages/contracts/src/profissional.ts:33-42` tem o helper `texto(rotulo, maximo)`, não exportado; `:44` monta `corpoProfissional` com zod · `git show origin/main:packages/contracts/src/profissional.ts` · o helper é reusado, exportado · 14/12/2026.
 - `services/api/src/db/pool.ts:8` cria o `Pool` sem `types`/`setTypeParser` · `git show origin/main:services/api/src/db/pool.ts` · o `pg` devolve `date` como `Date`, então a spec manda o SQL devolver texto com `to_char` · 14/12/2026.
 - `services/api/src/profissionais/profissionais.controller.ts:72-81` é o `chamar` que traduz `ErroHttp` para `{ mensagem }`; só o handler o executa · `git show origin/main:services/api/src/profissionais/profissionais.controller.ts` · o guard precisa do mesmo `try/catch` · 14/12/2026.
-- `apps/gestao/app/cadastros/profissionais/sessao.ts:3` fixa `REDIRECT` em `http://localhost:3013/cadastros/profissionais` e `:35` só troca o `code` quando `atual.pathname === "/cadastros/profissionais"`; `:40` exige o verificador do PKCE · `git show origin/main:apps/gestao/app/cadastros/profissionais/sessao.ts` · sem mudança, quem entra por `/cadastros/campanhas` volta para profissionais · 14/12/2026.
+- `apps/gestao/app/cadastros/profissionais/sessao.ts` só guarda, lê e esquece o token no `sessionStorage`, e `entrar()` redireciona para `/entrar` quando não há token; não há redirect externo, `REDIRECT`, `ENTRADAS` nem troca de `code` · `apps/gestao/app/cadastros/profissionais/sessao.ts` · o login é a tela `/entrar`; este card não mexe em `sessao.ts`.
 - `esquecerToken` está em `sessao.ts:21`, não em `acesso.ts`; `acesso.ts:6` exporta `SEM_PERMISSAO`, `:8` `urlDaApiPublica` e `:18` `useSessao` · `git show origin/main:apps/gestao/app/cadastros/profissionais/{sessao,acesso}.ts` · a tela importa dos dois arquivos · 14/12/2026.
-- O cliente `todasaude-web` do Keycloak aceita `http://localhost:3013/*` · `git show origin/main:dev/keycloak/realm/todasaude-realm.json | jq '.clients[] | select(.clientId=="todasaude-web")'` · o redirect derivado do caminho é aceito sem mexer no realm; fora do local, o curinga é dívida · 14/12/2026.
 - `dev/compartilhado/docker-compose.yml:136-138` cria os baldes `fotos`, `planos-de-parto` e `anexos`; `:130-131` mostra que as credenciais do `minio-init` são o root · `git show origin/main:dev/compartilhado/docker-compose.yml` · não há balde `campanhas` nem usuário de serviço · 14/12/2026.
 - `services/api/docker-compose.yml:33-35` define `S3_ENDPOINT` `http://minio:9000`, `S3_ACCESS_KEY` `todasaude` e `S3_SECRET_KEY` `todasaude-minio`, que são as do root · `git show origin/main:services/api/docker-compose.yml` · a credencial da API é a root desde antes deste card · 14/12/2026.
 - No MinIO local os baldes são `anexos/`, `fotos/` e `planos-de-parto/` · `docker exec todasaude-minio mc ls local` · não há balde novo a criar · 14/12/2026.
@@ -261,28 +260,7 @@ async function aplicarSePendente(
 
 ### Tela
 
-`apps/gestao/app/cadastros/profissionais/sessao.ts` passa a derivar o destino do login do endereço atual, **a partir de uma lista explícita de rotas**, e não de qualquer caminho:
-
-```ts
-const ENTRADAS = [/^\/cadastros\/profissionais(\/|$)/, /^\/cadastros\/campanhas(\/|$)/];
-const SEM_SESSAO = "http://localhost:3013/cadastros/profissionais";
-
-function rotaDeEntrada(caminho: string) {
-  return ENTRADAS.some((rota) => rota.test(caminho));
-}
-
-function redirectAtual() {
-  return rotaDeEntrada(window.location.pathname)
-    ? window.location.origin + window.location.pathname
-    : SEM_SESSAO;
-}
-```
-
-- A constante `REDIRECT` da linha 3 sai e entra `SEM_SESSAO` com o mesmo valor; as duas montagens do `redirect_uri` (linhas 58 e 72) passam a usar `redirectAtual()`. A linha 72 tem de usar o mesmo valor da linha 58, porque o Keycloak confere o `redirect_uri` na troca do `code`.
-- A condição da linha 35 vira `if (codigo && rotaDeEntrada(atual.pathname))`: o `code` é trocado nas rotas da lista, inclusive `/cadastros/profissionais/<id>`, que hoje volta para a lista. Fora da lista, `?code=` é ignorado.
-- A exigência do verificador do PKCE na linha 40 fica como está: sem verificador, a troca falha.
-
-O resto do arquivo não muda. O realm aceita `http://localhost:3013/*`, então nenhuma configuração do Keycloak é tocada neste ambiente. A lista é a mesma que a dívida 4 manda cadastrar como URIs exatas de produção.
+`apps/gestao/app/cadastros/profissionais/sessao.ts` **não muda** neste card. O arquivo só guarda, lê e esquece o token (`sessionStorage`), e `entrar()` redireciona para `/entrar` quando não há token. Não há redirect externo, lista de rotas de entrada nem troca de `code`: o login é a tela `/entrar` do app, com formulário próprio que chama `POST {NEXT_PUBLIC_AUTENTICACAO_URL}/v1/sessoes`. Não há URI de login a registrar em nenhum ambiente.
 
 As duas rotas já existem no `main` como stub `TelaEspera`, e o menu já aponta para elas (`shell-administracao.tsx:33-35`): esta spec substitui o conteúdo de `apps/gestao/app/cadastros/campanhas/page.tsx` e de `apps/gestao/app/cadastros/campanhas/novo/page.tsx` e não toca no shell. Não há link a acrescentar — `apps/gestao/app/page.tsx` não existe mais.
 
@@ -322,7 +300,6 @@ Formulário, título `Nova campanha`. Campos: Título, Subtítulo, Início (`inp
 - `packages/api-client/src/campanhas.ts` e `index.ts` — cliente.
 - `apps/gestao/app/aviso.tsx` — toast no canto inferior esquerdo.
 - `apps/gestao/app/layout.tsx` — monta o aviso.
-- `apps/gestao/app/cadastros/profissionais/sessao.ts` — redirect do login pelas rotas da lista.
 - `apps/gestao/app/cadastros/campanhas/page.tsx` — lista.
 - `apps/gestao/app/cadastros/campanhas/novo/page.tsx` — formulário.
 - `services/api/test/campanhas.test.ts` — casos da API com falso do MinIO.
@@ -357,7 +334,7 @@ Obrigatória, porque grava dado novo. Roda no ambiente local com a API no ar, o 
 
 No navegador, em `/cadastros/campanhas/novo` com sessão de `gestao`: salvar uma campanha válida e ver o toast `Campanha salva com sucesso.` já na lista, com a linha nova; dar dois cliques rápidos em salvar e ver uma linha só; salvar com fim anterior ao início e ver o toast com `A data de fim tem que ser depois da data de início.` e o botão voltando a aceitar clique; salvar com a sessão expirada e conferir que o toast mostra `Sessão inválida.` e os campos continuam preenchidos.
 
-No navegador, sem sessão: abrir `/cadastros/campanhas`, entrar no Keycloak e voltar para `/cadastros/campanhas`; abrir `/cadastros/profissionais`, entrar e voltar para `/cadastros/profissionais` (sem regressão); abrir `/cadastros/profissionais/<id>` de uma ficha, entrar e voltar para a mesma ficha. Sem esta checagem o card não está provado em ambiente.
+No navegador, sem sessão: abrir `/cadastros/campanhas` e conferir que a tela leva a `/entrar`, sem redirect externo; abrir `/cadastros/profissionais` e conferir o mesmo (sem regressão); entrar com um login de `gestao` e conferir que `/cadastros/campanhas` abre. Sem esta checagem o card não está provado em ambiente.
 
 ## Plano de testes
 
@@ -392,7 +369,7 @@ Comando da tela:
 
 `node --experimental-strip-types --test apps/gestao/test/campanhas.test.ts`
 
-O arquivo começa com `// @ts-nocheck`, como os quatro testes de `apps/gestao/test/`, e lê o fonte. Critério 1: o novo contém `mostrarAviso("Campanha salva com sucesso.")` e `router.push("/cadastros/campanhas")`, e não contém `window.location.assign`. O aviso contém `left: 16`, `bottom: 16` e `5000`. Critério 3: o botão mostra `Salvar campanha`, usa `disabled={gravando}`, e `gravando` fica verdadeiro antes do `await`. A lista contém `Nenhuma campanha cadastrada.`, `Nova campanha`, `Folder` e `Exibir na web`, usa `split("-").reverse().join("/")` e não imprime `YYYY-MM-DD` cru. O formulário contém `até 5 MB`. Critério 4: `apps/gestao/app/cadastros/profissionais/sessao.ts` contém `/^\/cadastros\/profissionais(\/|$)/` e `/^\/cadastros\/campanhas(\/|$)/`, não contém `const REDIRECT`, e as duas ocorrências de `redirect_uri` usam `redirectAtual()`.
+O arquivo começa com `// @ts-nocheck`, como os quatro testes de `apps/gestao/test/`, e lê o fonte. Critério 1: o novo contém `mostrarAviso("Campanha salva com sucesso.")` e `router.push("/cadastros/campanhas")`, e não contém `window.location.assign`. O aviso contém `left: 16`, `bottom: 16` e `5000`. Critério 3: o botão mostra `Salvar campanha`, usa `disabled={gravando}`, e `gravando` fica verdadeiro antes do `await`. A lista contém `Nenhuma campanha cadastrada.`, `Nova campanha`, `Folder` e `Exibir na web`, usa `split("-").reverse().join("/")` e não imprime `YYYY-MM-DD` cru. O formulário contém `até 5 MB`. Critério 4: `apps/gestao/app/cadastros/profissionais/sessao.ts` não contém `ENTRADAS` nem `REDIRECT`.
 
 `pnpm --filter @todasaude/gestao exec tsc --noEmit` fica verde. O cliente e o contrato novos não têm `tsconfig`; quem os compila é a gestão e a API.
 
@@ -416,20 +393,20 @@ O arquivo começa com `// @ts-nocheck`, como os quatro testes de `apps/gestao/te
 - A lista devolve `temImagem`, não a chave: a pessoa vê se o folder entrou, e a URL da imagem continua para o card da página pública.
 - Sem URL da imagem. A página pública fica para outro card, e o balde `fotos` nunca ganha leitura anônima: a exibição pública virá por URL pré-assinada ou por um balde só de conteúdo público.
 - `exigirGestao` ganha mensagem opcional para não trocar o 403 do profissional.
-- O redirect do login passa a sair do caminho atual, **restrito a uma lista de rotas** (`/cadastros/profissionais*` e `/cadastros/campanhas*`), porque a lista e a ficha de campanha ficariam inalcançáveis depois do login: a sessão volta para `sessao.ts:3`, que é fixo. A lista, e não `qualquer caminho`, porque o realm de produção vai ser apertado para URIs exatas (dívida 4) e as duas pontas precisam concordar. Descartado: mandar `redirect_uri` como parâmetro de `entrar()` (muda a assinatura usada pelo profissional), trocar o `code` em qualquer rota (amplia onde o login conclui sem ganho) e registrar uma segunda URI no realm.
+- O login não tem redirect externo: é a tela `/entrar`, e `sessao.ts` não ganha lista de rotas. Descartado: reintroduzir uma lista de rotas de entrada ou mandar o destino como parâmetro de `entrar()` (muda a assinatura usada pelo profissional).
 - O 403 da lista usa `Sem permissão para cadastrar campanha.`, a mesma mensagem do POST. Descartado: `Sem permissão para acessar campanhas.`, que criaria uma segunda mensagem sem mudar o que a pessoa faz; é a mesma escolha da tela de profissional, que responde `Sem permissão para cadastrar profissional.` em todas as rotas dela.
 - O caminho `apps/gestao/app/cadastros/campanhas/*` é o mesmo da `feat/39`, que hoje tem stub. O merge resolve a favor desta tela e mantém o `shell-administracao` da `feat/39`. Descartado: empilhar este card na `feat/39`, que ainda não está implementada.
 - O link `Campanhas` na home é a entrada desta tela até o menu da `feat/39` entrar, e some no merge. Descartado: esperar a `feat/39` (a tela ficaria inalcançável) e editar o `shell-administracao` (que não está no `main`).
 - A leitura de erro do cliente é copiada em `campanhas.ts` em vez de refatorar `profissionais.ts`: o `pedir` de lá força JSON e o card não pode arriscar a tela de profissionais.
 - Limitação aceita: só o primeiro erro do contrato aparece, um por salvamento.
-- Limitação aceita: no 401 a tela só esquece o token e mostra `Sessão inválida.`; os campos ficam, mas o próximo clique recebe 401 de novo, porque `useSessao` só chama `entrar()` no mount (`acesso.ts:19-27`). Recarregar a página recomeça o login e perde o digitado. Descartado: chamar `entrar()` no 401, que levaria ao Keycloak e perderia o formulário na hora; a tela de profissional faz o mesmo que esta spec.
+- Limitação aceita: no 401 a tela só esquece o token e mostra `Sessão inválida.`; os campos ficam, mas o próximo clique recebe 401 de novo, porque `useSessao` só chama `entrar()` no mount (`acesso.ts:19-27`). Recarregar a página recomeça o login e perde o digitado. Descartado: chamar `entrar()` no 401, que levaria a `/entrar` e perderia o formulário na hora; a tela de profissional faz o mesmo que esta spec.
 
 **Dívidas registradas, fora deste card** (no cofre, com `lembrar`). As quatro primeiras viram cards na Triagem antes do merge da PR, e a PR cita os números — dívida sem card não tem dono:
 
 1. A API usa as credenciais root do MinIO (`services/api/docker-compose.yml:33-35`), que alcançam `fotos`, `planos-de-parto` e `anexos`. O adapter deste card limita o caminho, não o alcance da credencial. O usuário de serviço com `PutObject` e `DeleteObject` só em `fotos/campanha/*` é card de infraestrutura.
 2. Objetos `campanha/{id}/` sem linha correspondente ficam no balde quando o processo cai entre o `guardar` e o `commit`, ou quando o `apagar` falha. Falta uma varredura ou uma lifecycle rule no prefixo `campanha/`.
 3. A imagem vai para o balde como chegou, com EXIF e com qualquer conteúdo depois da assinatura. O card da página pública precisa reencodar ou limpar o EXIF antes de publicar, servir com `Content-Disposition` e `X-Content-Type-Options: nosniff`, ou copiar para o balde público só depois de reprocessar.
-4. O realm aceita `http://localhost:3013/*`. Em produção, as URIs de redirect precisam ser as mesmas que `ENTRADAS` aceita em `sessao.ts`: `http://<host>/cadastros/profissionais`, `http://<host>/cadastros/profissionais/*`, `http://<host>/cadastros/campanhas` e `http://<host>/cadastros/campanhas/*`. O curinga de host e o curinga de caminho não ficam.
+4. Sem redirect externo no login, não há URI a registrar em ambiente nenhum. Dívida encerrada; o número fica para não renumerar as demais.
 5. A #24 é pré-requisito de ambiente: sem `001_cadastro_acesso.sql`, nenhum banco novo sobe com este card.
 
 ## Coding Standards
@@ -474,7 +451,7 @@ Rodada 2 — `spec-feature-439a578eb7b1-20261214T215948`:
 | arquiteto | `arq-4` objetos órfãos no balde | não aplicado neste card: dívida 2, com o prefixo que permite cruzar com a tabela |
 | seguranca | `seg-1` controle de acesso do GET implícito | aplicado: `listarCampanhas` chama `exigirGestao`, com testes de 401 e 403 no GET |
 | seguranca | `seg-2` adaptador aceita qualquer balde com credencial root | aplicado: balde fixo `fotos` e só chave sob `campanha/`; a credencial fica na dívida 1 |
-| seguranca | `seg-3` code trocado em qualquer rota com redirect curinga | parcial: o verificador do PKCE continua exigido; o realm de produção fica na dívida 4 |
+| seguranca | `seg-3` troca de código de retorno em qualquer rota com redirect curinga | superado: não há mais redirect externo nem troca de código no login; não há URI a registrar |
 | seguranca | `seg-4` EXIF e conteúdo depois da assinatura | não aplicado neste card: dívida 3, requisito do card da página pública |
 
 Rodada 3 — `spec-feature-86a0fa02abf0-20261214T220237`:
@@ -482,7 +459,7 @@ Rodada 3 — `spec-feature-86a0fa02abf0-20261214T220237`:
 | Papel | Achado | Onde foi |
 |---|---|---|
 | produto | `pm-1` mensagem de data com gênero errado | aplicado: `Início inválido.`/`Fim inválido.` no contrato, no critério 2 e no teste |
-| produto | `pm-2` mudança do login sem critério nem teste | aplicado: critério 4, teste de leitura de `sessao.ts` e roteiro de login nas três rotas |
+| produto | `pm-2` mudança do login sem critério nem teste | aplicado na época; hoje superado: o login é a tela `/entrar` e este card não mexe em `sessao.ts` |
 | produto | `pm-3` 403 da lista fala em "cadastrar" | não aplicado: a tela é de cadastro e a de profissional usa a mesma forma em todas as rotas; registrado em `## Technical Decisions` |
 | produto | `pm-4` reescrita do `migrar` vai além do card | parcial: o laço e a trava ficam, com o teste `migrar duas vezes não reaplica o 001` e a checagem de boot na verificação |
 | produto | `pm-5` formulário pode perder o digitado no 401 | aplicado: os campos não são limpos e não há navegação no 401 |
@@ -490,7 +467,7 @@ Rodada 3 — `spec-feature-86a0fa02abf0-20261214T220237`:
 | arquiteto | `arq-2` migration da #24 em outro diretório | aplicado: `migrations/` e `migrar.ts` declarados como da #24, `schema_migracao` não é criada aqui, boot em banco vazio entra na verificação |
 | arquiteto | `arq-3` dívidas sem dono | aplicado: as dívidas 1–4 viram cards na Triagem antes do merge, e a PR cita os números |
 | seguranca | `seg-1` rollback deixa imagens sem dono | aplicado: `mc rm --recursive --force local/fotos/campanha/` no rollback |
-| seguranca | `seg-2` `code` trocado em qualquer rota | aplicado: lista explícita de rotas de entrada, a mesma que a dívida 4 leva ao realm |
+| seguranca | `seg-2` código de retorno trocado em qualquer rota | superado: não há mais redirect externo; o login é a tela `/entrar` |
 
 Rodada 4 — `spec-feature-37594d030cfb-20261214T220658`:
 
@@ -500,12 +477,12 @@ Rodada 4 — `spec-feature-37594d030cfb-20261214T220658`:
 | produto | `pm-2` só útil depois da #24 | não aplicado: já é pré-requisito de ambiente e condição de release escrita |
 | produto | `pm-3` reescrita do `migrar` vai além do pedido | não aplicado: aceito com teste de idempotência e checagem de boot na verificação |
 | produto | `pm-4` cards de dívida e histórico do painel são cerimônia | não aplicado: é o rastro que a esteira exige, e sem segundo humano o painel é o contrapeso |
-| arquiteto | `arq-1` a dívida 4 não cobre as rotas de `ENTRADAS` | aplicado: as quatro URIs exatas, incluindo `/*` de ficha e de campanha |
+| arquiteto | `arq-1` a dívida 4 não cobre as rotas de entrada | superado: sem redirect externo, não há URI a registrar |
 | arquiteto | `arq-2` `registrada` não é exportada na `feat/39` | aplicado: medido em `migrate.ts:54` da branch; o texto agora diz que a desta spec é que ganha `export` |
 | arquiteto | `arq-3` filtro devolve 500 para `HttpException` sem `mensagem` | aplicado: caso 4 preserva status e corpo originais |
 | arquiteto | `arq-4` folder público no balde de dado pessoal | não aplicado neste card: dívida 3 |
 | seguranca | `seg-1` sem teste para a trava de balde e prefixo | aplicado: caso `adaptador recusa chave fora de campanha/` |
-| seguranca | `seg-2` lista de rotas não sobrevive ao merge com a `feat/39` | não aplicado: `git diff --stat origin/main origin/feat/39-crud-profissional -- apps/gestao/app/cadastros/profissionais/sessao.ts` é vazio; a branch não toca o arquivo |
+| seguranca | `seg-2` lista de rotas não sobrevive ao merge com a `feat/39` | superado: a lista de rotas de entrada não existe mais; `sessao.ts` só guarda, lê e esquece o token |
 | seguranca | `seg-3` filtro grava o erro bruto no log | aplicado: `Logger.error` recebe só `name: message` |
 
 A spec foi editada depois da rodada 4 para aplicar os achados acima; a classificação foi repetida com o sha novo e nenhum achado `alta` ficou aberto, então o laço fechou aqui.

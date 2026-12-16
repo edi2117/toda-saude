@@ -59,7 +59,7 @@ type Linha = {
   microarea: string;
   situacao: string;
   usuario_id: string;
-  keycloak_id: string;
+  conta_id: string;
   cpf: string | null;
   cns: string | null;
   nascimento: string | null;
@@ -95,7 +95,7 @@ const RESUMO = `
 const FICHA = `
   select p.id, u.nome, u.email, p.cbo, p.papel, p.conselho, p.numero_conselho,
          p.uf_conselho, p.unidade, p.equipe, p.microarea, u.situacao,
-         u.id as usuario_id, u.keycloak_id,
+         u.id as usuario_id, u.conta_id,
          p.cpf, p.cns, to_char(p.nascimento, 'YYYY-MM-DD') as nascimento,
          p.sexo, p.cor, p.etnia, p.naturalidade, p.nacionalidade, p.escolaridade,
          p.telefone, p.cep, p.logradouro, p.numero, p.complemento, p.bairro, p.municipio, p.uf,
@@ -254,7 +254,7 @@ export async function atualizarProfissional(
 
     try {
       await deps.portas.atualizarLogin({
-        id: linha.keycloak_id,
+        id: linha.conta_id,
         email,
         username: email,
         papelAnterior: linha.papel,
@@ -308,7 +308,7 @@ export async function emitirSenhaTemporaria(
   }
   const senha = senhaTemporaria();
   try {
-    await deps.portas.definirSenhaTemporaria(linha.keycloak_id, senha);
+    await deps.portas.definirSenhaTemporaria(linha.conta_id, senha);
   } catch (erro) {
     if (erro instanceof ErroHttp) throw erro;
     throw new ErroHttp(502, "Não foi possível atualizar o login.");

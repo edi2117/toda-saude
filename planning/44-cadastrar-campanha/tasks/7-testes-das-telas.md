@@ -4,14 +4,14 @@ Depende de: 5
 Toca: `apps/gestao/test/campanhas.test.ts`
 Camada: test
 
-# Task 7: Testes das telas, do aviso e do login
+# Task 7: Testes das telas e do aviso
 
 ## Context
 
 You are implementing part of a larger feature. Read this first:
 - **Spec**: [`planning/44-cadastrar-campanha/spec.md`](../spec.md) — ALL requirements, technical decisions, patterns and standards. Follow it strictly; do not deviate. If reality contradicts the spec, STOP and follow the deviation protocol (do not improvise silently).
 
-Premisses this task leans on, from `## Premissas medidas`: `apps/gestao/test/` has two source-reading tests (`site-publico.test.ts`, `administracao.test.ts`) with `// @ts-nocheck` on the first line and the `node --experimental-strip-types --test` runner; `sessao.ts` today has `REDIRECT` at line 3 and the pathname check at line 35.
+Premisses this task leans on, from `## Premissas medidas`: `apps/gestao/test/` has two source-reading tests (`site-publico.test.ts`, `administracao.test.ts`) with `// @ts-nocheck` on the first line and the `node --experimental-strip-types --test` runner; `sessao.ts` has no `REDIRECT`, no `ENTRADAS` and no `code` exchange: it only stores, reads and forgets the token.
 
 The code lives in the repository of the spec's `## Execution` (`toda-saude-municipal-ia/`). Run every git command from its root. Work happens on the feature branch named there (already checked out by the `implementar` step).
 
@@ -19,7 +19,7 @@ This is task 7 of 7. Tasks `5` (screens) and `6` (API tests) are already in the 
 
 ## Scope
 
-Spec section: `## Plano de testes`, the screen block — the source assertions for the success toast, the `router.push`, the absence of `window.location.assign`, the aviso's position and 5000 ms, the disabled button ordering, the list texts and date format, the `até 5 MB` legend, and the `sessao.ts` allowlist.
+Spec section: `## Plano de testes`, the screen block — the source assertions for the success toast, the `router.push`, the absence of `window.location.assign`, the aviso's position and 5000 ms, the disabled button ordering, the list texts and date format, the `até 5 MB` legend, and that `sessao.ts` has no `ENTRADAS` or `REDIRECT`.
 
 In: `apps/gestao/test/campanhas.test.ts` only.
 

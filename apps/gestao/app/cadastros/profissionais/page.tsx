@@ -115,7 +115,7 @@ export default function PaginaProfissionais() {
         </Button>
       </div>
       <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <form onSubmit={buscar} className="flex shrink-0 flex-wrap items-end gap-3 px-4 pt-4">
+        <form onSubmit={buscar} className="flex shrink-0 flex-wrap items-end gap-3 px-4 pt-4 pb-1.25">
           <div className="flex w-64 max-w-full flex-col gap-1">
             <label htmlFor="busca" className="text-sm font-medium text-foreground">
               Busca
@@ -131,7 +131,6 @@ export default function PaginaProfissionais() {
               onChange={(evento) => setRascunho(evento.target.value)}
             />
           </div>
-          <p className="text-sm text-muted-foreground">Papel: medicina, enfermagem, odontologia ou apoio.</p>
           <Button type="submit" disabled={buscando}>
             Buscar
           </Button>

@@ -19,7 +19,7 @@ Spec sections: `### Derivação` and `### Contrato`.
 
 In: `packages/contracts/src/profissional.ts`, the re-export in `packages/contracts/src/index.ts`, and `services/api/src/profissionais/cbo.ts`. Keep `servicosCompartilhados`.
 
-Out: routes, Keycloak, screens, and the migration files from task 1.
+Out: routes, the authentication service, screens, and the migration files from task 1.
 
 ## Verification
 

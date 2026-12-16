@@ -90,7 +90,7 @@ A URL da página não ganha o texto. Recarregar mostra a coleção inteira.
 
 ### Testes
 
-Em `services/api/test/profissionais.test.ts`, `escutarFicha` deixa de descartar a query: em `GET /profissionais`, lê `q` de `req.url` e passa para `listarProfissionais`. Os casos criam profissionais com `keycloak_id` no prefixo `teste-filtro43-` e, no `finally`, apagam auditoria, profissional e usuário com o mesmo `delete` que o arquivo já usa para `teste-ficha-%`, trocando o prefixo. Afirmam por `id` (a base local já tem outras linhas). Cada item da lista afirma `!("cpf" in item)`.
+Em `services/api/test/profissionais.test.ts`, `escutarFicha` deixa de descartar a query: em `GET /profissionais`, lê `q` de `req.url` e passa para `listarProfissionais`. Os casos criam profissionais com `conta_id` no prefixo `teste-filtro43-` e, no `finally`, apagam auditoria, profissional e usuário com o mesmo `delete` que o arquivo já usa para `teste-ficha-%`, trocando o prefixo. Afirmam por `id` (a base local já tem outras linhas). Cada item da lista afirma `!("cpf" in item)`.
 
 - `q` ausente, `q=` e `q` só de espaços devolvem a coleção e incluem o profissional criado.
 - Nome `Zzfiltro43 João`: `q=joao`, `q=JOÃO` e `q=João` incluem o id; `q=medico` não inclui.

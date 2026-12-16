@@ -10,26 +10,34 @@ import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import { createClient } from "redis";
 import { corpoSessao } from "../../../../packages/contracts/src/cadastro.ts";
-import { migrar, urlDoBanco } from "../db/migrar.ts";
+import { urlDoBanco } from "../db/migrar.ts";
+import { migrar } from "../db/migrate.ts";
+import { criarPool } from "../db/pool.ts";
 
 const raiz = fileURLToPath(new URL("../../../..", import.meta.url));
-const KEYCLOAK = "http://127.0.0.1:8080";
+const AUTENTICACAO = "http://127.0.0.1:4020";
+const CHAVE_INTERNA = "todasaude-dev";
 const BANCO = "postgresql://todasaude:todasaude@127.0.0.1:5432/todasaude";
 
 const usuarioId = "11111111-1111-4111-8111-111111111111";
 const pacienteId = "22222222-2222-4222-8222-222222222222";
 
 test("setup insere usuario e paciente e le de volta", async () => {
-  await migrar();
+  const pool = criarPool(urlDoBanco());
+  try {
+    await migrar(pool);
+  } finally {
+    await pool.end();
+  }
   const client = new Client({ connectionString: urlDoBanco() });
   await client.connect();
   try {
     await client.query("DELETE FROM paciente WHERE id = $1", [pacienteId]);
     await client.query("DELETE FROM usuario WHERE id = $1", [usuarioId]);
     await client.query(
-      `INSERT INTO usuario (id, keycloak_id, email, nome, tipo, situacao)
+      `INSERT INTO usuario (id, conta_id, email, nome, tipo, situacao)
        VALUES ($1, $2, $3, $4, 'cidadao', 'ativo')`,
-      [usuarioId, "kc-task1", "task1-setup@todasaude.local", "Pessoa Task"],
+      [usuarioId, "conta-task1", "task1-setup@todasaude.local", "Pessoa Task"],
     );
     await client.query(
       `INSERT INTO paciente (
@@ -135,17 +143,22 @@ function abrirProxy(): Promise<string> {
       req.on("data", (pedaco: Buffer) => pedacos.push(pedaco));
       req.on("end", () => {
         const corpo = Buffer.concat(pedacos);
-        if ((req.url ?? "").includes("/protocol/openid-connect/token")) {
-          const username = new URLSearchParams(corpo.toString("utf8")).get("username") ?? "";
-          chamadasToken.set(username, (chamadasToken.get(username) ?? 0) + 1);
+        if (req.method === "POST" && (req.url ?? "").endsWith("/v1/sessoes")) {
+          let login = "";
+          try {
+            login = String((JSON.parse(corpo.toString("utf8")) as { login?: unknown }).login ?? "");
+          } catch {
+            login = "";
+          }
+          chamadasToken.set(login, (chamadasToken.get(login) ?? 0) + 1);
         }
         const destino = pedidoHttp(
           {
             hostname: "127.0.0.1",
-            port: 8080,
+            port: 4020,
             path: req.url,
             method: req.method,
-            headers: { ...req.headers, host: "127.0.0.1:8080" },
+            headers: { ...req.headers, host: "127.0.0.1:4020" },
           },
           (origem) => {
             res.writeHead(origem.statusCode ?? 502, origem.headers);
@@ -205,8 +218,7 @@ async function iniciar(): Promise<string> {
       ...process.env,
       PORT: String(porta),
       DATABASE_URL: BANCO,
-      KEYCLOAK_URL: urlProxy,
-      KEYCLOAK_REALM: "todasaude",
+      AUTENTICACAO_URL: urlProxy,
       REDIS_URL: "redis://127.0.0.1:6379",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -235,8 +247,7 @@ async function apiCom(env: Record<string, string>): Promise<string> {
       ...process.env,
       PORT: String(porta),
       DATABASE_URL: BANCO,
-      KEYCLOAK_URL: KEYCLOAK,
-      KEYCLOAK_REALM: "todasaude",
+      AUTENTICACAO_URL: AUTENTICACAO,
       REDIS_URL: "redis://127.0.0.1:6379",
       ...env,
     },
@@ -282,99 +293,39 @@ async function postar(base: string, email: string, senha: string): Promise<{
   return { status: resposta.status, json, chamou: vezesNoToken(email) - antes, resposta };
 }
 
-async function tokenAdmin(): Promise<string> {
-  const resposta = await fetch(`${KEYCLOAK}/realms/master/protocol/openid-connect/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: "admin-cli",
-      grant_type: "password",
-      username: "admin",
-      password: "admin",
-    }),
-  });
-  if (!resposta.ok) {
-    throw new Error(`token admin ${resposta.status}`);
-  }
-  const json = (await resposta.json()) as { access_token: string };
-  return json.access_token;
-}
-
-async function apagarUsuariosKeycloak(token: string, email: string): Promise<void> {
-  for (const consulta of [`email=${encodeURIComponent(email)}&exact=true`, `username=${encodeURIComponent(email)}&exact=true`]) {
-    const resposta = await fetch(`${KEYCLOAK}/admin/realms/todasaude/users?${consulta}`, {
-      headers: { authorization: `Bearer ${token}` },
-    });
-    if (!resposta.ok) {
-      continue;
-    }
-    const usuarios = (await resposta.json()) as { id: string }[];
-    for (const usuario of usuarios) {
-      await fetch(`${KEYCLOAK}/admin/realms/todasaude/users/${usuario.id}`, {
-        method: "DELETE",
-        headers: { authorization: `Bearer ${token}` },
-      });
-    }
+async function apagarConta(login: string): Promise<void> {
+  const client = new Client({ connectionString: BANCO });
+  await client.connect();
+  try {
+    await client.query("DELETE FROM autenticacao_conta WHERE login = $1 OR email = $1", [login]);
+  } finally {
+    await client.end();
   }
 }
 
-async function criarNoKeycloak(
+async function criarConta(
   email: string,
   senha: string,
-  papel: string | null,
-  opcoes?: { outroPapel?: string; enabled?: boolean },
+  papel: string,
+  opcoes?: { ativo?: boolean },
 ): Promise<void> {
-  const token = await tokenAdmin();
-  await apagarUsuariosKeycloak(token, email);
-  const criado = await fetch(`${KEYCLOAK}/admin/realms/todasaude/users`, {
+  await apagarConta(email);
+  const criada = await fetch(`${AUTENTICACAO}/v1/contas`, {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      username: email,
-      email,
-      firstName: "Pessoa",
-      lastName: "Teste",
-      enabled: opcoes?.enabled ?? true,
-      emailVerified: true,
-    }),
+    headers: { "content-type": "application/json", "x-chave-interna": CHAVE_INTERNA },
+    body: JSON.stringify({ login: email, email, nome: "Pessoa Teste", papel, senha }),
   });
-  if (criado.status !== 201) {
-    throw new Error(`criar usuario keycloak ${criado.status}`);
+  if (!criada.ok) {
+    throw new Error(`criar conta ${criada.status}`);
   }
-  const location = criado.headers.get("location") ?? "";
-  const id = location.split("/").pop();
-  if (!id) {
-    throw new Error("keycloak sem id");
-  }
-  const senhaGravada = await fetch(`${KEYCLOAK}/admin/realms/todasaude/users/${id}/reset-password`, {
-    method: "PUT",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ type: "password", value: senha, temporary: false }),
-  });
-  if (senhaGravada.status !== 204) {
-    throw new Error(`senha keycloak ${senhaGravada.status}`);
-  }
-  const nomes = [papel, opcoes?.outroPapel].filter((nome): nome is string => Boolean(nome));
-  if (nomes.length === 0) {
-    return;
-  }
-  const representacoes = [];
-  for (const nome of nomes) {
-    const papelResposta = await fetch(`${KEYCLOAK}/admin/realms/todasaude/roles/${nome}`, {
-      headers: { authorization: `Bearer ${token}` },
-    });
-    if (!papelResposta.ok) {
-      throw new Error(`papel ${nome} ${papelResposta.status}`);
+  if (opcoes?.ativo === false) {
+    const client = new Client({ connectionString: BANCO });
+    await client.connect();
+    try {
+      await client.query("UPDATE autenticacao_conta SET ativo = false WHERE login = $1", [email]);
+    } finally {
+      await client.end();
     }
-    representacoes.push((await papelResposta.json()) as { id: string; name: string });
-  }
-  const mapa = await fetch(`${KEYCLOAK}/admin/realms/todasaude/users/${id}/role-mappings/realm`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify(representacoes),
-  });
-  if (mapa.status !== 204 && mapa.status !== 201) {
-    throw new Error(`mapa de papel ${mapa.status}`);
   }
 }
 
@@ -402,15 +353,15 @@ async function inserirPessoa(opcoes: {
   tipo: "cidadao" | "profissional" | "administrador";
   situacao?: "ativo" | "bloqueado" | "convite_pendente";
   pacienteSituacao?: "ativo" | "inativo";
-  keycloakId: string;
+  contaId: string;
 }): Promise<void> {
   const client = new Client({ connectionString: BANCO });
   await client.connect();
   try {
     await client.query(
-      `INSERT INTO usuario (id, keycloak_id, email, nome, tipo, situacao)
+      `INSERT INTO usuario (id, conta_id, email, nome, tipo, situacao)
        VALUES ($1, $2, $3, $4, $5, $6)`,
-      [opcoes.usuarioId, opcoes.keycloakId, opcoes.email, opcoes.nome, opcoes.tipo, opcoes.situacao ?? "ativo"],
+      [opcoes.usuarioId, opcoes.contaId, opcoes.email, opcoes.nome, opcoes.tipo, opcoes.situacao ?? "ativo"],
     );
     if (opcoes.pacienteId && opcoes.cpf) {
       await client.query(
@@ -456,8 +407,8 @@ test("entra e vê só a própria ficha", async () => {
     [anaPaciente, biaPaciente],
   );
   try {
-    await criarNoKeycloak(emailAna, senha, "cidadao");
-    await criarNoKeycloak(emailBia, senha, "cidadao");
+    await criarConta(emailAna, senha, "cidadao");
+    await criarConta(emailBia, senha, "cidadao");
     await inserirPessoa({
       usuarioId: anaUsuario,
       pacienteId: anaPaciente,
@@ -465,7 +416,7 @@ test("entra e vê só a própria ficha", async () => {
       nome: "Ana Task2",
       cpf: "10000000001",
       tipo: "cidadao",
-      keycloakId: emailAna,
+      contaId: emailAna,
     });
     await inserirPessoa({
       usuarioId: biaUsuario,
@@ -474,7 +425,7 @@ test("entra e vê só a própria ficha", async () => {
       nome: "Bia Task2",
       cpf: "10000000002",
       tipo: "cidadao",
-      keycloakId: emailBia,
+      contaId: emailBia,
     });
     const base = await api();
     const corpo = corpoSessao.parse({ email: emailAna, senha });
@@ -541,9 +492,8 @@ test("entra e vê só a própria ficha", async () => {
       [anaUsuario, biaUsuario],
       [anaPaciente, biaPaciente],
     );
-    const token = await tokenAdmin();
-    await apagarUsuariosKeycloak(token, emailAna);
-    await apagarUsuariosKeycloak(token, emailBia);
+    await apagarConta(emailAna);
+    await apagarConta(emailBia);
   }
 });
 
@@ -552,13 +502,13 @@ test("gestão entra sem ficha de paciente", async () => {
   const senha = "senha-task2-gestao";
   await limparBanco([email], [], [gestaoUsuario], []);
   try {
-    await criarNoKeycloak(email, senha, "gestao");
+    await criarConta(email, senha, "gestao");
     await inserirPessoa({
       usuarioId: gestaoUsuario,
       email,
       nome: "Gestao Task2",
       tipo: "administrador",
-      keycloakId: email,
+      contaId: email,
     });
     const base = await api();
     const entrada = await fetch(`${base}/v1/sessao`, {
@@ -592,8 +542,7 @@ test("gestão entra sem ficha de paciente", async () => {
     }
   } finally {
     await limparBanco([email], [], [gestaoUsuario], []);
-    const token = await tokenAdmin();
-    await apagarUsuariosKeycloak(token, email);
+    await apagarConta(email);
   }
 });
 
@@ -610,8 +559,8 @@ test("senha errada e e-mail desconhecido", async () => {
   const offPaciente = "71717171-7171-4171-8171-717171717104";
   await limparBanco([email, desligado], ["10000000021", "10000000022"], [usuarioId, offUsuario], [pacienteId, offPaciente]);
   try {
-    await criarNoKeycloak(email, senha, "cidadao");
-    await criarNoKeycloak(desligado, senha, "cidadao", { enabled: false });
+    await criarConta(email, senha, "cidadao");
+    await criarConta(desligado, senha, "cidadao", { ativo: false });
     await inserirPessoa({
       usuarioId,
       pacienteId,
@@ -619,7 +568,7 @@ test("senha errada e e-mail desconhecido", async () => {
       nome: "Senha Task3",
       cpf: "10000000021",
       tipo: "cidadao",
-      keycloakId: email,
+      contaId: email,
     });
     await inserirPessoa({
       usuarioId: offUsuario,
@@ -628,7 +577,7 @@ test("senha errada e e-mail desconhecido", async () => {
       nome: "Desligado Task3",
       cpf: "10000000022",
       tipo: "cidadao",
-      keycloakId: desligado,
+      contaId: desligado,
     });
     const base = await api();
     const errada = await postar(base, email, "senha-task3-errada");
@@ -649,9 +598,8 @@ test("senha errada e e-mail desconhecido", async () => {
     await semConjunto(offUsuario);
   } finally {
     await limparBanco([email, desligado], ["10000000021", "10000000022"], [usuarioId, offUsuario], [pacienteId, offPaciente]);
-    const token = await tokenAdmin();
-    await apagarUsuariosKeycloak(token, email);
-    await apagarUsuariosKeycloak(token, desligado);
+    await apagarConta(email);
+    await apagarConta(desligado);
   }
 });
 
@@ -673,7 +621,7 @@ test("conta inativa não entra", async () => {
       nome: "Bloqueado Task3",
       tipo: "cidadao",
       situacao: "bloqueado",
-      keycloakId: bloqueado,
+      contaId: bloqueado,
     });
     await inserirPessoa({
       usuarioId: ids[1],
@@ -681,7 +629,7 @@ test("conta inativa não entra", async () => {
       nome: "Convite Task3",
       tipo: "cidadao",
       situacao: "convite_pendente",
-      keycloakId: convite,
+      contaId: convite,
     });
     await inserirPessoa({
       usuarioId: ids[2],
@@ -691,7 +639,7 @@ test("conta inativa não entra", async () => {
       cpf: "10000000023",
       tipo: "cidadao",
       pacienteSituacao: "inativo",
-      keycloakId: inativo,
+      contaId: inativo,
     });
     const base = await api();
     const senhaErrada = "senha-task3-errada";
@@ -720,7 +668,7 @@ test("cidadão sem ficha", async () => {
       email,
       nome: "Sem Ficha Task3",
       tipo: "cidadao",
-      keycloakId: email,
+      contaId: email,
     });
     const base = await api();
     const resposta = await postar(base, email, "senha-task3-errada");
@@ -734,71 +682,59 @@ test("cidadão sem ficha", async () => {
   }
 });
 
-test("papel ausente, ambíguo ou divergente", async () => {
-  const semPapel = "task3-sempapel@todasaude.local";
-  const dois = "task3-dois@todasaude.local";
+test("papel desconhecido ou divergente", async () => {
+  const desconhecido = "task3-desconhecido@todasaude.local";
   const diverge = "task3-diverge@todasaude.local";
   const senha = "senha-task3-certa";
   const usuarios = [
     "71717171-7171-4171-8171-717171717131",
-    "71717171-7171-4171-8171-717171717133",
     "71717171-7171-4171-8171-717171717135",
   ];
   const pacientes = [
     "71717171-7171-4171-8171-717171717132",
-    "71717171-7171-4171-8171-717171717134",
     "71717171-7171-4171-8171-717171717136",
   ];
-  const cpfs = ["10000000024", "10000000025", "10000000026"];
-  await limparBanco([semPapel, dois, diverge], cpfs, usuarios, pacientes);
+  const cpfs = ["10000000024", "10000000026"];
+  await limparBanco([desconhecido, diverge], cpfs, usuarios, pacientes);
   try {
-    await criarNoKeycloak(semPapel, senha, null);
-    await criarNoKeycloak(dois, senha, "cidadao", { outroPapel: "medicina" });
-    await criarNoKeycloak(diverge, senha, "gestao");
+    await criarConta(desconhecido, senha, "papel-inexistente");
+    await criarConta(diverge, senha, "gestao");
     const pessoas = [
-      { email: semPapel, usuarioId: usuarios[0], pacienteId: pacientes[0], cpf: cpfs[0], nome: "Sem Papel" },
-      { email: dois, usuarioId: usuarios[1], pacienteId: pacientes[1], cpf: cpfs[1], nome: "Dois Papeis" },
-      { email: diverge, usuarioId: usuarios[2], pacienteId: pacientes[2], cpf: cpfs[2], nome: "Diverge" },
+      { email: desconhecido, usuarioId: usuarios[0], pacienteId: pacientes[0], cpf: cpfs[0], nome: "Papel Desconhecido" },
+      { email: diverge, usuarioId: usuarios[1], pacienteId: pacientes[1], cpf: cpfs[1], nome: "Diverge" },
     ];
     for (const pessoa of pessoas) {
-      await inserirPessoa({ ...pessoa, tipo: "cidadao", keycloakId: pessoa.email });
+      await inserirPessoa({ ...pessoa, tipo: "cidadao", contaId: pessoa.email });
     }
     const base = await api();
-    const ausente = await postar(base, semPapel, senha);
-    const ambiguo = await postar(base, dois, senha);
+    const ausente = await postar(base, desconhecido, senha);
     const divergente = await postar(base, diverge, senha);
     assert.equal(ausente.status, 503);
     assert.deepEqual(ausente.json, { erro: "papel" });
     assert.equal(ausente.chamou, 1);
-    assert.equal(ambiguo.status, 503);
-    assert.deepEqual(ambiguo.json, { erro: "papel" });
-    assert.equal(ambiguo.chamou, 1);
     assert.equal(divergente.status, 403);
     assert.deepEqual(divergente.json, { erro: "papel_divergente" });
     assert.equal(divergente.chamou, 1);
     semCookie(ausente.resposta);
-    semCookie(ambiguo.resposta);
     semCookie(divergente.resposta);
     for (const id of usuarios) {
       await semConjunto(id);
     }
   } finally {
-    await limparBanco([semPapel, dois, diverge], cpfs, usuarios, pacientes);
-    const token = await tokenAdmin();
-    await apagarUsuariosKeycloak(token, semPapel);
-    await apagarUsuariosKeycloak(token, dois);
-    await apagarUsuariosKeycloak(token, diverge);
+    await limparBanco([desconhecido, diverge], cpfs, usuarios, pacientes);
+    await apagarConta(desconhecido);
+    await apagarConta(diverge);
   }
 });
 
-test("keycloak indisponível e redis sem gravação", async () => {
+test("autenticação indisponível e redis sem gravação", async () => {
   const email = "task3-fora@todasaude.local";
   const senha = "senha-task3-certa";
   const usuarioId = "71717171-7171-4171-8171-717171717141";
   const pacienteId = "71717171-7171-4171-8171-717171717142";
   await limparBanco([email], ["10000000027"], [usuarioId], [pacienteId]);
   try {
-    await criarNoKeycloak(email, senha, "cidadao");
+    await criarConta(email, senha, "cidadao");
     await inserirPessoa({
       usuarioId,
       pacienteId,
@@ -806,7 +742,7 @@ test("keycloak indisponível e redis sem gravação", async () => {
       nome: "Fora Task3",
       cpf: "10000000027",
       tipo: "cidadao",
-      keycloakId: email,
+      contaId: email,
     });
     const mudo = await new Promise<string>((resolve) => {
       const servidor = criarHttp((_req, res) => {
@@ -820,16 +756,16 @@ test("keycloak indisponível e redis sem gravação", async () => {
         resolve(`http://127.0.0.1:${porta}`);
       });
     });
-    const baseFora = await apiCom({ KEYCLOAK_URL: "http://127.0.0.1:9" });
-    const baseCinco = await apiCom({ KEYCLOAK_URL: mudo });
+    const baseFora = await apiCom({ AUTENTICACAO_URL: "http://127.0.0.1:9" });
+    const baseCinco = await apiCom({ AUTENTICACAO_URL: mudo });
     const baseRedis = await apiCom({ REDIS_URL: "redis://127.0.0.1:6399" });
     const fora = await postar(baseFora, email, senha);
     const cinco = await postar(baseCinco, email, senha);
     const redis = await postar(baseRedis, email, senha);
     assert.equal(fora.status, 503);
-    assert.deepEqual(fora.json, { erro: "keycloak" });
+    assert.deepEqual(fora.json, { erro: "autenticacao" });
     assert.equal(cinco.status, 503);
-    assert.deepEqual(cinco.json, { erro: "keycloak" });
+    assert.deepEqual(cinco.json, { erro: "autenticacao" });
     assert.equal(redis.status, 503);
     assert.deepEqual(redis.json, { erro: "redis" });
     semCookie(fora.resposta);
@@ -838,7 +774,6 @@ test("keycloak indisponível e redis sem gravação", async () => {
     await semConjunto(usuarioId);
   } finally {
     await limparBanco([email], ["10000000027"], [usuarioId], [pacienteId]);
-    const token = await tokenAdmin();
-    await apagarUsuariosKeycloak(token, email);
+    await apagarConta(email);
   }
 });

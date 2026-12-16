@@ -10,7 +10,7 @@ Sem a sessão, editar e cancelar não têm quem autenticar. Esta fase vem primei
 
 - Dado um cidadão ativo, quando entra com e-mail e senha certos, a API grava a sessão no Redis, o navegador recebe só o cookie `todasaude_sessao`, e `GET /v1/eu/cadastro` devolve só a ficha dele.
 - E-mail desconhecido ou senha errada de conta ativa responde 401 com o mesmo corpo, sem sessão. Conta bloqueada, convite pendente ou paciente inativo responde 403 `conta_inativa`, sem sessão.
-- A sessão expira com o `expires_in` do token (300 segundos nesta medição), sem refresh. Depois disso o cookie não abre a ficha.
+- A sessão expira com o `expires_in` do token (8 horas no serviço de autenticação), sem refresh. Depois disso o cookie não abre a ficha.
 
 ## Rota
 

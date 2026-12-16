@@ -7,7 +7,7 @@
 You are implementing part of a larger feature. Read this first:
 - **Spec**: [`planning/12-criar-profissional-cbo/spec.md`](../spec.md) — ALL requirements, technical decisions, patterns and standards. Follow it strictly; do not deviate. If reality contradicts the spec, STOP and follow the deviation protocol (do not improvise silently).
 
-Premises this task leans on, from `## Premissas medidas`: `apps/atendimento/app/page.tsx` has no professional form and must stay that way; the Keycloak client already allows `http://localhost:3012/*`.
+Premises this task leans on, from `## Premissas medidas`: `apps/atendimento/app/page.tsx` has no professional form and must stay that way; login goes through the authentication service (`POST /v1/sessoes`), not an external login page.
 
 The code lives in this repository (`toda-saude-municipal-ia/`), its own git repository. Run every git command from its root. Work happens on the feature branch named in the spec's `## Execution` (already checked out by `/gm-implement`).
 
@@ -17,7 +17,7 @@ This is task 7 of 7. Tasks 1 to 6 are already in the codebase.
 
 Spec section: `### Atendimento`.
 
-In: `apps/atendimento/app/entrar/page.tsx` and `NEXT_PUBLIC_KEYCLOAK_URL` on `apps/atendimento/docker-compose.yml`. No `code` redirects to Keycloak. With `code`, exchange it and call `GET /eu`, then show the sentence the spec names.
+In: `apps/atendimento/app/entrar/page.tsx` and `NEXT_PUBLIC_AUTENTICACAO_URL` on `apps/atendimento/docker-compose.yml`. The page is a login/password form that calls `POST {NEXT_PUBLIC_AUTENTICACAO_URL}/v1/sessoes`, keeps the token in `sessionStorage`, calls `GET /eu`, then shows the sentence the spec names.
 
 Out: any professional form, and `apps/atendimento/app/page.tsx`.
 

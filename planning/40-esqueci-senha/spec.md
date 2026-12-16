@@ -14,28 +14,29 @@
 ## Requisitos & critérios de aceite
 
 **C1 — Pedir no atendimento não troca nada, não revela nada e diz o que fazer.**
-Dado qualquer e-mail, quando alguém envia o formulário de `/esqueci-senha` (link na home do atendimento), a API responde 202 com o mesmo corpo e leva pelo menos 500 ms, exista a conta ou não. A mensagem manda procurar a coordenação da unidade com documento com foto. Para um profissional com `usuario.situacao = 'ativo'`, abre um pedido em `pedido_senha`, ou soma ao pedido em curso sem mudar a situação dele. A senha no Keycloak não muda. A partir do sexto pedido da mesma origem em 15 minutos, a resposta é 429.
+Dado qualquer e-mail, quando alguém envia o formulário de `/esqueci-senha` (link na home do atendimento), a API responde 202 com o mesmo corpo e leva pelo menos 500 ms, exista a conta ou não. A mensagem manda procurar a coordenação da unidade com documento com foto. Para um profissional com `usuario.situacao = 'ativo'`, abre um pedido em `pedido_senha`, ou soma ao pedido em curso sem mudar a situação dele. A senha da conta de autenticação não muda. A partir do sexto pedido da mesma origem em 15 minutos, a resposta é 429.
 
 **C2 — A gestão é avisada, confere e só a aprovação gera a senha.**
-Dado um pedido aberto, a lista de profissionais da gestão mostra `Pedidos de senha (N)` com N pedidos abertos. Quando um usuário com papel `gestao` aprova informando como conferiu a identidade, a API encerra as sessões do profissional no Keycloak, grava uma senha aleatória de 16 caracteres com `temporary = true` e devolve essa senha uma vez. O pedido passa a `aprovado`. Em pedido aprovado e ainda não concluído, o administrador pode gerar outra senha. Marcar como suspeito fecha o pedido e nada muda no Keycloak. Pedido suspeito ou concluído responde 409. Papel diferente de `gestao` responde 403. A senha não é gravada no Postgres nem aparece em log ou na auditoria.
+Dado um pedido aberto, a lista de profissionais da gestão mostra `Pedidos de senha (N)` com N pedidos abertos. Quando um usuário com papel `gestao` aprova informando como conferiu a identidade, a API grava uma senha aleatória de 16 caracteres com `temporaria: true` na conta do profissional (`PUT /v1/contas/:id/senha`, que também encerra todas as sessões da conta) e devolve essa senha uma vez. O pedido passa a `aprovado`. Em pedido aprovado e ainda não concluído, o administrador pode gerar outra senha. Marcar como suspeito fecha o pedido e nada muda na conta de autenticação. Pedido suspeito ou concluído responde 409. Papel diferente de `gestao` responde 403. A senha não é gravada no Postgres nem aparece em log ou na auditoria.
 
 **C3 — O profissional troca a senha e o pedido fecha.**
-Dado um pedido aprovado, quando o profissional entra com a senha aleatória, o Keycloak exige a senha nova antes de emitir o token. No primeiro `GET /eu` depois disso, sem `UPDATE_PASSWORD` nas ações requeridas, o pedido passa a `concluido` e a gestão vê a data e a hora da conclusão.
+Dado um pedido aprovado, quando o profissional entra com a senha aleatória, a conta segue com senha temporária pendente (`senhaTemporaria` true) até ele definir a senha nova; a troca pelo próprio profissional é (a definir no serviço de autenticação). No primeiro `GET /eu` depois disso, sem senha temporária pendente em `lerAcoesRequeridas`, o pedido passa a `concluido` e a gestão vê a data e a hora da conclusão.
 
 ## Premissas medidas
 
-Ambiente de dev fora do ar nesta sessão: Postgres (5432), Keycloak (8080) e API (4010) recusaram conexão em 13 dez 2026, e a máquina não tem Docker. As premissas abaixo foram medidas contra o repositório em `origin/main` `cbdc573`. As que dependem do ambiente estão em **Pontos abertos** (medir no início da implementação, com o ambiente de pé; se algum falhar, a implementação para e a spec ganha emenda):
+Ambiente de dev fora do ar nesta sessão: Postgres (5432) e API (4010) recusaram conexão em 13 dez 2026, e a máquina não tem Docker. As premissas abaixo foram medidas contra o repositório em `origin/main` `cbdc573`. As que dependem do ambiente estão em **Pontos abertos** (medir no início da implementação, com o ambiente de pé; se algum falhar, a implementação para e a spec ganha emenda):
 
-1. `PUT .../reset-password` com `temporary: true` num usuário `ativo`, sem ações requeridas, faz o Keycloak 26 exigir `UPDATE_PASSWORD` antes de emitir o código. Prova: aprovar um pedido de um profissional ativo de teste e entrar em `http://localhost:3012/entrar` numa janela anônima; a tela do Keycloak pede a senha nova.
-2. Depois da troca, `GET /admin/realms/todasaude/users/{id}` devolve `requiredActions` sem `UPDATE_PASSWORD`. Prova: a mesma conta, consultada pela admin API.
-3. `POST /admin/realms/todasaude/users/{id}/logout` responde 204 e derruba as sessões SSO. Prova: entrar com a conta numa janela anônima, chamar o endpoint, apagar `todasaude.atendimento.token` do `sessionStorage` (o `/entrar` reaproveita esse token, `entrar/page.tsx:71-72`) e recarregar `/entrar`; o Keycloak pede login. O cliente `todasaude-web` não pede `offline_access` (`entrar/page.tsx:83` usa `scope=openid`), então não há sessão offline a derrubar.
+1. `PUT /v1/contas/:id/senha` com `temporaria: true` num usuário `ativo` marca a conta com senha temporária. Prova: aprovar um pedido de um profissional ativo de teste e consultar `GET /v1/contas/:id` (header `x-chave-interna`); devolve `senhaTemporaria: true`.
+2. Depois da troca da senha pelo profissional, `GET /v1/contas/:id` devolve `senhaTemporaria: false`. Prova: a mesma conta, consultada pelo serviço. Como o profissional troca a própria senha é (a definir no serviço de autenticação): hoje não há endpoint público para isso. Sem ele, o C3 não fecha ponta a ponta; a implementação para e a spec ganha emenda.
+3. `PUT /v1/contas/:id/senha` encerra todas as sessões da conta. Prova: entrar com a conta em `POST /v1/sessoes`, guardar o token, aprovar o pedido e chamar `GET /v1/sessoes/atual` com o token antigo; responde 401. O token é opaco e a sessão vive no Redis por 8 h, então não há prazo de token a medir: a sessão antiga cai na troca da senha.
 4. O banco `todasaude` da dev tem `usuario`, `auditoria` e `schema_migracao` com as colunas da tabela acima. Prova: `\d usuario`, `\d auditoria` e `select nome from schema_migracao`. Na `main`, nada cria essas tabelas; a 001 já depende delas, e a 002 depende do mesmo jeito.
 5. O `req.ip` que a API enxerga. Prova: logar `req.ip` uma vez num pedido feito pelo navegador da máquina e conferir se é o IP do cliente ou o gateway do Docker (a porta 4010 é publicada em `services/api/docker-compose.yml`). Se for o gateway, `API_TRUST_PROXY` continua `0` na dev e o limite vale para a máquina inteira, o que é aceito na dev; produção declara o valor no deploy.
-6. A duração do access token do realm. O #26 mediu 300 segundos. Prova: `exp - iat` de um token emitido. É a janela em que um token antigo segue válido depois da aprovação.
+
+Os antigos pontos 3 e 6 (derrubar sessões e janela do token antigo) viraram o ponto 3: a troca de senha já encerra as sessões e o token é opaco, então a lista tem cinco pontos.
 
 ## Technical Overview
 
-O pedido não toca o Keycloak. Ele só grava uma linha em `pedido_senha`. A gestão vê quantos pedidos estão abertos, lista, aprova informando como conferiu a identidade, ou marca como suspeito. A aprovação reaproveita a porta `definirSenhaTemporaria` e o gerador `senhaTemporaria()`. Uma porta nova, `encerrarSessoes`, derruba as sessões antes da troca. A conclusão é detectada no `GET /eu`, como já acontece com o convite. Duas telas novas: `/esqueci-senha` no atendimento e `/cadastros/profissionais/pedidos-senha` na gestão. Nenhuma infraestrutura nova, nenhum e-mail, realm sem mudança.
+O pedido não toca o serviço de autenticação. Ele só grava uma linha em `pedido_senha`. A gestão vê quantos pedidos estão abertos, lista, aprova informando como conferiu a identidade, ou marca como suspeito. A aprovação reaproveita a porta `definirSenhaTemporaria` (`PUT /v1/contas/:id/senha`, que já encerra as sessões da conta) e o gerador `senhaTemporaria()`. Não há porta nova. A conclusão é detectada no `GET /eu`, como já acontece com o convite. Duas telas novas: `/esqueci-senha` no atendimento e `/cadastros/profissionais/pedidos-senha` na gestão. Nenhuma infraestrutura nova, nenhum e-mail (o serviço de autenticação não tem SMTP), serviço de autenticação sem mudança.
 
 ## Implementation Details
 
@@ -76,13 +77,11 @@ create index tentativa_senha_origem_quando on tentativa_senha (origem, quando);
 
 `services/api/src/db/migrate.ts`: `VERSAO` vira a lista `["001_profissional.sql", "002_pedido_senha.sql"]`. `caminhoDoSql(nome, cwd)` recebe o nome e procura `services/api/db/<nome>` e `db/<nome>`. `migrar` aplica cada versão ausente em `schema_migracao`, na ordem, cada uma na própria transação. A 001 mantém o seed do CBO e a checagem das 83 linhas. A 002 só executa o SQL. Falha numa versão desfaz só ela e interrompe o bootstrap.
 
-### Porta nova no Keycloak e timeout
+### Timeout nas chamadas ao serviço de autenticação
 
-`services/api/src/auth/portas.ts`: `PortasKeycloak` ganha `encerrarSessoes(id: string): Promise<void>`.
+Não há porta nova em `services/api/src/auth/portas.ts`: `PortasAutenticacao` já tem `definirSenhaTemporaria` e `lerAcoesRequeridas`.
 
-`services/api/src/auth/keycloak.ts`:
-- `encerrarSessoesAdmin(url, realm, id, env)` faz `POST ${url}/admin/realms/${realm}/users/${id}/logout` com o token de admin. Resposta não-ok → `ErroHttp(502, "Não foi possível atualizar o login.")`. `portasDoAmbiente` expõe a função.
-- `tokenDeAdmin`, `definirSenhaAdmin` e `encerrarSessoesAdmin` passam `signal: AbortSignal.timeout(10_000)` ao `fetch`. Timeout ou erro de rede vira o mesmo 502 da função (`tokenDeAdmin`: `Não foi possível confirmar o login.`).
+`services/api/src/auth/autenticacao.ts`: as chamadas `pedir` e `enviar` passam `signal: AbortSignal.timeout(10_000)` ao `fetch`. Timeout ou erro de rede vira o mesmo `ErroHttp` 502 que essas funções já lançam.
 
 ### Serviço `services/api/src/senha/pedidos.service.ts` (novo)
 
@@ -105,9 +104,9 @@ Convite pendente, bloqueado, cidadão, administrador e e-mail desconhecido segue
 **`listarPedidosSenha(autorizacao, deps)`** — `exigirGestao`. Devolve até 200 linhas, abertos primeiro, depois aprovados, depois o resto, e dentro de cada grupo `ultimo_pedido_em desc`:
 `{ id, profissionalId, nome, email, unidade, situacao, abertoEm, ultimoPedidoEm, vezes, primeiraOrigem, ultimaOrigem, conferencia, decididoPor (nome ou null), decididoEm, concluidoEm, suspeitosAntes }`, datas em ISO 8601. `suspeitosAntes` é o número de pedidos `suspeito` do mesmo `usuario_id` além deste.
 
-**`aprovarPedidoSenha({ autorizacao, id, corpo }, deps)`** — `exigirGestao`. `conferencia` = `corpo.conferencia` aparado; menos de 3 ou mais de 200 caracteres → 400 `MENSAGEM_SEM_CONFERENCIA`. Numa transação: `select ... from pedido_senha ps join usuario u on u.id = ps.usuario_id join profissional p on p.usuario_id = u.id where ps.id = $1 for update of ps`. Sem linha → 404 `Pedido não encontrado.` `situacao` fora de `aberto` e `aprovado` → 409 `O pedido já foi decidido.` `u.tipo <> 'profissional'` ou `u.situacao <> 'ativo'` → 409 `O profissional não está ativo.` Gera `senhaTemporaria()`. Chama `encerrarSessoes(keycloak_id)` e depois `definirSenhaTemporaria(keycloak_id, senha)`; erro em qualquer uma → rollback e 502 `Não foi possível atualizar o login.`, e o pedido fica como estava. Atualiza `situacao = 'aprovado', conferencia, decidido_por = ator, decidido_em = now()`. Na mesma transação, grava na auditoria (ficha `profissional`, `ficha_id` = id do profissional, `acao` `editar`, autor = ator): `senha_temporaria` com os dois valores nulos e `pedido_senha` da situação anterior para `aprovado`. Commit. Responde 200 `{ senhaTemporaria }` com o cabeçalho `Cache-Control: no-store`. Se o processo cair entre a troca no Keycloak e o commit, o pedido continua como estava e o administrador aprova de novo; a senha anterior já não vale.
+**`aprovarPedidoSenha({ autorizacao, id, corpo }, deps)`** — `exigirGestao`. `conferencia` = `corpo.conferencia` aparado; menos de 3 ou mais de 200 caracteres → 400 `MENSAGEM_SEM_CONFERENCIA`. Numa transação: `select ... from pedido_senha ps join usuario u on u.id = ps.usuario_id join profissional p on p.usuario_id = u.id where ps.id = $1 for update of ps`. Sem linha → 404 `Pedido não encontrado.` `situacao` fora de `aberto` e `aprovado` → 409 `O pedido já foi decidido.` `u.tipo <> 'profissional'` ou `u.situacao <> 'ativo'` → 409 `O profissional não está ativo.` Gera `senhaTemporaria()`. Chama `definirSenhaTemporaria(conta_id, senha)`, que faz `PUT /v1/contas/:id/senha` com `temporaria: true` e já encerra todas as sessões da conta; erro → rollback e 502 `Não foi possível atualizar o login.`, e o pedido fica como estava. Atualiza `situacao = 'aprovado', conferencia, decidido_por = ator, decidido_em = now()`. Na mesma transação, grava na auditoria (ficha `profissional`, `ficha_id` = id do profissional, `acao` `editar`, autor = ator): `senha_temporaria` com os dois valores nulos e `pedido_senha` da situação anterior para `aprovado`. Commit. Responde 200 `{ senhaTemporaria }` com o cabeçalho `Cache-Control: no-store`. Se o processo cair entre a troca na conta e o commit, o pedido continua como estava e o administrador aprova de novo; a senha anterior já não vale.
 
-**`marcarPedidoSuspeito({ autorizacao, id }, deps)`** — `exigirGestao`. Mesmo `select ... for update of ps`. 404 igual. Só `aberto`; outra situação → 409 `O pedido já foi decidido.` Atualiza `situacao = 'suspeito', decidido_por, decidido_em`. Na mesma transação, auditoria `pedido_senha` de `aberto` para `suspeito`. Não chama o Keycloak. Responde 200 com o pedido no formato da lista.
+**`marcarPedidoSuspeito({ autorizacao, id }, deps)`** — `exigirGestao`. Mesmo `select ... for update of ps`. 404 igual. Só `aberto`; outra situação → 409 `O pedido já foi decidido.` Atualiza `situacao = 'suspeito', decidido_por, decidido_em`. Na mesma transação, auditoria `pedido_senha` de `aberto` para `suspeito`. Não chama o serviço de autenticação. Responde 200 com o pedido no formato da lista.
 
 A gravação da auditoria usa uma função local que recebe o cliente da transação, com as mesmas colunas de `gravarAuditoria` em `profissionais.service.ts:262-276` e `acao` `editar`.
 
@@ -123,7 +122,7 @@ Mesmo padrão de `profissionais.controller.ts:72-81` (`chamar` traduz `ErroHttp`
 
 ### Conclusão no `GET /eu`
 
-`services/api/src/eu.ts`: depois do bloco do convite, se `situacao === 'ativo'` e existe `pedido_senha` `aprovado` do `sessao.usuarioId`, lê `lerAcoesRequeridas`. Falha → 502 `Não foi possível confirmar o login.`, nada muda. Sem `UPDATE_PASSWORD` → numa transação, `update pedido_senha set situacao = 'concluido', concluido_em = now() where id = $1 and situacao = 'aprovado'` e, se mudou uma linha e há ficha, auditoria `pedido_senha` de `aprovado` para `concluido` com o próprio usuário como autor. A resposta de `/eu` não muda de forma.
+`services/api/src/eu.ts`: depois do bloco do convite, se `situacao === 'ativo'` e existe `pedido_senha` `aprovado` do `sessao.usuarioId`, lê `lerAcoesRequeridas`, que devolve uma pendência enquanto `senhaTemporaria` é true na conta. Falha → 502 `Não foi possível confirmar o login.`, nada muda. Sem senha temporária pendente → numa transação, `update pedido_senha set situacao = 'concluido', concluido_em = now() where id = $1 and situacao = 'aprovado'` e, se mudou uma linha e há ficha, auditoria `pedido_senha` de `aprovado` para `concluido` com o próprio usuário como autor. A resposta de `/eu` não muda de forma.
 
 ### api-client
 
@@ -150,8 +149,7 @@ Mesmo padrão de `profissionais.controller.ts:72-81` (`chamar` traduz `ErroHttp`
 |---|---|
 | `services/api/db/002_pedido_senha.sql` | novo: `pedido_senha`, índice parcial, `tentativa_senha` |
 | `services/api/src/db/migrate.ts` | lista de versões; `caminhoDoSql` por nome |
-| `services/api/src/auth/portas.ts` | `encerrarSessoes` |
-| `services/api/src/auth/keycloak.ts` | `encerrarSessoesAdmin`, exposição na porta, timeout de 10 s em três chamadas |
+| `services/api/src/auth/autenticacao.ts` | timeout de 10 s em `pedir` e `enviar` |
 | `services/api/src/senha/pedidos.service.ts` | novo: pedir, listar, aprovar, suspeito |
 | `services/api/src/senha/pedidos.controller.ts` | novo: quatro rotas |
 | `services/api/src/app.module.ts` | registra o controller |
@@ -159,7 +157,7 @@ Mesmo padrão de `profissionais.controller.ts:72-81` (`chamar` traduz `ErroHttp`
 | `services/api/docker-compose.yml` | `API_TRUST_PROXY: "0"` |
 | `services/api/src/eu.ts` | conclusão do pedido aprovado |
 | `services/api/test/senha.test.ts` | novo: casos do plano de testes |
-| `services/api/test/profissionais.test.ts` | dublês de `PortasKeycloak` ganham `encerrarSessoes`; teste da migração confere a 002 |
+| `services/api/test/profissionais.test.ts` | teste da migração confere a 002 |
 | `packages/api-client/src/senha.ts` | novo |
 | `packages/api-client/src/profissionais.ts` | exporta `pedir` |
 | `packages/api-client/src/index.ts` | exporta o módulo novo |
@@ -174,7 +172,7 @@ Uma migration aditiva: duas tabelas e um índice novos, nenhuma coluna alterada,
 
 ## Rollback
 
-Reverter a PR tira as rotas e as telas. As tabelas ficam inertes. Para limpar: `drop table pedido_senha; drop table tentativa_senha; delete from schema_migracao where nome = '002_pedido_senha.sql';`. Senhas já emitidas continuam válidas no Keycloak como qualquer senha temporária. Nada mais a desfazer.
+Reverter a PR tira as rotas e as telas. As tabelas ficam inertes. Para limpar: `drop table pedido_senha; drop table tentativa_senha; delete from schema_migracao where nome = '002_pedido_senha.sql';`. Senhas já emitidas continuam válidas na conta de autenticação como qualquer senha temporária. Nada mais a desfazer.
 
 ## Verificação pós-deploy
 
@@ -185,14 +183,14 @@ select nome from schema_migracao where nome = '002_pedido_senha.sql';
 select count(*) from pedido_senha;
 ```
 
-A primeira devolve uma linha. Depois, com um profissional ativo de teste e em janela anônima: `POST /senha/esqueci` responde 202; `select situacao, vezes from pedido_senha p join usuario u on u.id = p.usuario_id where u.email = '<e-mail>'` devolve `aberto`, `1`; a senha antiga ainda entra; a lista da gestão mostra `Pedidos de senha (1)`. Aprovar na gestão → `aprovado`; a senha antiga não entra mais; entrar com a aleatória pede a nova; depois de `/entrar` a linha está `concluido`. `select count(*) from auditoria where campo = 'senha_temporaria' and (valor_anterior is not null or valor_novo is not null)` devolve 0.
+A primeira devolve uma linha. Depois, com um profissional ativo de teste e em janela anônima: `POST /senha/esqueci` responde 202; `select situacao, vezes from pedido_senha p join usuario u on u.id = p.usuario_id where u.email = '<e-mail>'` devolve `aberto`, `1`; a senha antiga ainda entra; a lista da gestão mostra `Pedidos de senha (1)`. Aprovar na gestão → `aprovado`; a senha antiga não entra mais e um token anterior responde 401 em `GET /v1/sessoes/atual`; entrar com a aleatória funciona e `GET /v1/contas/:id` mostra `senhaTemporaria: true` até a troca (a definir no serviço de autenticação); depois da troca, `GET /eu` deixa a linha `concluido`. `select count(*) from auditoria where campo = 'senha_temporaria' and (valor_anterior is not null or valor_novo is not null)` devolve 0.
 
 ## Plano de testes
 
-Arquivo novo `services/api/test/senha.test.ts`, runner `node:test`, no mesmo molde de `services/api/test/profissionais.test.ts`: banco real pela `DATABASE_URL` com host `127.0.0.1`, Keycloak falso injetado (`PortasKeycloak` com registro de chamadas), Nest de teste escutando em porta livre. Limpeza por prefixo de `keycloak_id` `teste-senha-%` e por `origem` `teste-%` em `tentativa_senha`. As funções de normalização da origem são exportadas e testadas sem banco.
+Arquivo novo `services/api/test/senha.test.ts`, runner `node:test`, no mesmo molde de `services/api/test/profissionais.test.ts`: banco real pela `DATABASE_URL` com host `127.0.0.1`, falso de `PortasAutenticacao` injetado (com registro de chamadas), Nest de teste escutando em porta livre. Limpeza por prefixo de `conta_id` `teste-senha-%` e por `origem` `teste-%` em `tentativa_senha`. As funções de normalização da origem são exportadas e testadas sem banco.
 
 - **C1**
-  - e-mail de profissional ativo → 202, `mensagem` igual a `MENSAGEM_PEDIDO`, uma linha `aberto` com `vezes = 1` e as duas origens preenchidas; o falso não recebeu `definirSenhaTemporaria` nem `encerrarSessoes`.
+  - e-mail de profissional ativo → 202, `mensagem` igual a `MENSAGEM_PEDIDO`, uma linha `aberto` com `vezes = 1` e as duas origens preenchidas; o falso não recebeu `definirSenhaTemporaria`.
   - o mesmo e-mail em maiúsculas de novo → 202, ainda uma linha, `vezes = 2`.
   - e-mail desconhecido, profissional `convite_pendente`, profissional `bloqueado` e o e-mail do administrador → 202 com o mesmo corpo, nenhuma linha nova.
   - cada uma dessas respostas, e a 429, leva 500 ms ou mais.
@@ -201,17 +199,17 @@ Arquivo novo `services/api/test/senha.test.ts`, runner `node:test`, no mesmo mol
   - normalização: `::ffff:10.0.0.1` → `10.0.0.1`; `2001:db8:1:2:3:4:5:6` e `2001:db8:1:2:ffff::1` → a mesma origem.
   - pedido `suspeito` decidido há 91 dias tem as origens apagadas no próximo pedido de qualquer e-mail.
 - **C2**
-  - token `gestao` aprova com `conferencia` → 200 com `senhaTemporaria` de 16 caracteres do alfabeto e `Cache-Control: no-store`; o falso registrou `encerrarSessoes` antes de `definirSenhaTemporaria` com o mesmo `keycloak_id`; pedido `aprovado` com `decidido_por` e `conferencia`; auditoria com `senha_temporaria` (nulos) e `pedido_senha` `aberto`→`aprovado`; nenhuma coluna de `pedido_senha` nem de `auditoria` contém a senha.
+  - token `gestao` aprova com `conferencia` → 200 com `senhaTemporaria` de 16 caracteres do alfabeto e `Cache-Control: no-store`; o falso registrou `definirSenhaTemporaria` com o mesmo `conta_id` e senha temporária (na conta real, essa chamada encerra as sessões); pedido `aprovado` com `decidido_por` e `conferencia`; auditoria com `senha_temporaria` (nulos) e `pedido_senha` `aberto`→`aprovado`; nenhuma coluna de `pedido_senha` nem de `auditoria` contém a senha.
   - aprovar sem `conferencia` → 400 `MENSAGEM_SEM_CONFERENCIA`, nenhuma chamada ao falso.
   - aprovar de novo o pedido `aprovado` → 200 com outra senha; o falso registrou a segunda troca.
   - novo pedido anônimo para o profissional com pedido `aprovado` → a linha continua `aprovado`, com o mesmo `decidido_por`, e `vezes` somado.
-  - falso falhando em `definirSenhaTemporaria` → 502 e o pedido continua `aberto`, sem auditoria nova; idem falhando em `encerrarSessoes`.
+  - falso falhando em `definirSenhaTemporaria` → 502 e o pedido continua `aberto`, sem auditoria nova.
   - profissional que virou `bloqueado` depois do pedido → aprovar responde 409 `O profissional não está ativo.`
   - marcar suspeito → 200, `suspeito`, nenhuma chamada ao falso, auditoria `aberto`→`suspeito`; aprovar ou marcar suspeito de novo → 409 `O pedido já foi decidido.`; novo pedido do mesmo profissional abre outra linha e a lista mostra `suspeitosAntes = 1`.
   - token `medicina` em listar, aprovar e suspeito → 403 `Sem permissão para cadastrar profissional.`; sem Bearer → 401 `Sessão inválida.`; id inexistente → 404 `Pedido não encontrado.`
 - **C3**
-  - com pedido `aprovado` e `lerAcoesRequeridas` devolvendo `["UPDATE_PASSWORD"]`, `GET /eu` mantém `aprovado`.
-  - com `[]`, `GET /eu` passa a `concluido`, preenche `concluido_em` e grava a auditoria com o próprio usuário como autor; `GET /pedidos-senha` mostra `concluidoEm`; aprovar responde 409.
+  - com pedido `aprovado` e `lerAcoesRequeridas` devolvendo uma pendência (senha temporária pendente), `GET /eu` mantém `aprovado`.
+  - com `[]` (sem pendência), `GET /eu` passa a `concluido`, preenche `concluido_em` e grava a auditoria com o próprio usuário como autor; `GET /pedidos-senha` mostra `concluidoEm`; aprovar responde 409.
   - com `lerAcoesRequeridas` falhando → 502 `Não foi possível confirmar o login.` e o pedido continua `aprovado`.
 - **Migração**: no teste existente de `profissionais.test.ts`, `migrar` duas vezes deixa uma linha `002_pedido_senha.sql` em `schema_migracao` e as tabelas existem.
 
@@ -231,12 +229,12 @@ As telas não têm teste automatizado: o repo não tem Playwright nem teste de c
 - **Mesma resposta e tempo mínimo de 500 ms em toda resposta depois da validação.** Inclui 429 e erro 500. O 400 de e-mail vazio e o 415 não dependem da conta.
 - **Só JSON na rota pública.** O 415 obriga o preflight de CORS e impede que outro site faça o navegador do visitante enviar pedidos.
 - **Suspeito só fecha o pedido.** A senha atual nunca foi trocada, então não há o que reverter. Descartado: bloquear a conta, porque daria a qualquer pessoa um jeito de tirar um profissional da estação. A lista mostra quantos suspeitos o profissional já teve.
-- **Encerrar as sessões na aprovação, antes da troca.** Se a troca falhar depois do logout, o profissional só precisa entrar de novo. Tokens de acesso já emitidos seguem válidos até expirar (ponto aberto 6), porque a API confere o JWT pela JWKS (`keycloak.ts:14-27`) sem consultar sessão.
-- **Transação com `for update of ps` durante as chamadas ao Keycloak, com timeout de 10 s.** Serializa duas aprovações simultâneas; o timeout impede que um Keycloak lento prenda a conexão.
-- **Link na home do atendimento, não na tela do Keycloak.** A tela de login é a padrão do Keycloak (`entrar/page.tsx:77-86`). Descartados: tema próprio do Keycloak (artefato novo de deploy) e `resetPasswordAllowed` (o fluxo nativo exige e-mail).
+- **Encerrar as sessões na aprovação, na mesma chamada da troca.** `PUT /v1/contas/:id/senha` troca a senha e encerra todas as sessões da conta; não há chamada separada de logout, e o serviço de autenticação não tem endpoint de logout por conta. O token é opaco e a API o confere no serviço a cada `verificarToken`, então o token antigo deixa de valer junto com a senha antiga.
+- **Transação com `for update of ps` durante a chamada ao serviço de autenticação, com timeout de 10 s.** Serializa duas aprovações simultâneas; o timeout impede que um serviço lento prenda a conexão.
+- **Link na home do atendimento, não na tela de login.** O login é um formulário próprio em `apps/atendimento/app/entrar/page.tsx`, que chama `POST {NEXT_PUBLIC_AUTENTICACAO_URL}/v1/sessoes`. Descartados: recuperação por e-mail (o serviço de autenticação não tem SMTP) e `POST /v1/senha/redefinir`, que só existe com `RECUPERACAO_DIRETA` em dev e não confere identidade.
 - **Página de pedidos dentro de `cadastros/profissionais`.** Reaproveita `useSessao` e `sessao.ts` sem mexer no redirect fixo. O contador fica na página para onde o login volta.
 - **403 com a frase atual do guard.** `exigirGestao` responde `Sem permissão para cadastrar profissional.` (`guard.ts:30`) e a tela mostra `SEM_PERMISSAO`. Trocar a frase muda todas as rotas da gestão; fica fora.
-- **Fora desta spec, para um card de endurecimento do realm:** `bruteForceProtected`, `sslRequired`, idioma pt-BR da tela do Keycloak, `directAccessGrantsEnabled` do cliente público e a conferência de `iss`/`aud` no `jwtVerify` (`keycloak.ts:20`). Também fora: expiração automática da senha temporária (exigiria um job), esqueci a senha do paciente (#25, #26) e de contas da gestão.
+- **Fora desta spec, para um card de endurecimento do serviço de autenticação:** bloqueio por tentativas de login (brute force, lockout) e troca da senha pelo próprio profissional (ambos a definir no serviço de autenticação). Também fora: expiração automática da senha temporária (exigiria um job), esqueci a senha do paciente (#25, #26) e de contas da gestão.
 
 ## Pareceres do painel
 
@@ -244,9 +242,9 @@ Executor: `cursor-task` (substituto; Claude CLI indisponível — `claude -p` re
 
 | Papel | Veredito | Achados e destino |
 |---|---|---|
-| produto | Aprovar com ajustes | pm-1 contador → aplicado (C2, Gestão). pm-2 o que fazer depois → aplicado (`MENSAGEM_PEDIDO`, texto do suspeito). pm-3 IP → aplicado (`API_TRUST_PROXY`, ponto aberto 5). pm-5 senha perdida → aplicado (gerar outra senha). pm-6 URL fixa → aplicado (`NEXT_PUBLIC_ATENDIMENTO_URL`). pm-8 link só na home → aplicado no C1. pm-9 formato de data → aplicado. pm-4 e pm-7 → card de endurecimento do realm. pm-10 frase do 403 → não aplicado, ver decisões. pm-11 → resolvido pelo contador. |
-| arquiteto | Aprovar com ajustes | arq-1 limite global → aplicado (`trust proxy` por variável, ponto aberto 5). arq-2 prova do logout → aplicado (janela anônima, limpar `sessionStorage`). arq-3 api-client → aplicado (atendimento com `fetch` direto, `pedir` exportado). arq-4 auditoria → aplicado (na transação; queda descrita). arq-5 → aplicado (`for update of ps`, timeout 10 s). arq-6 → aplicado (advisory lock). arq-7 → aplicado. arq-8 → aplicado (409 profissional não ativo). arq-9 autoaprovação → removida (nunca dispara; o ator é sempre administrador). arq-10 → aplicado (`randomUUID()`; dependência da `feat/24-login` no ponto aberto 4). arq-11 → aplicado (pontos abertos 5 e 6; sem `offline_access`). |
-| seguranca | Aprovar com ajustes | seg-1 reabrir aprovado → aplicado (bloqueante). seg-2 → aplicado (advisory lock, IPv6 /64, topologia no ponto aberto 5). seg-3 → aplicado (415 sem JSON). seg-4 → aplicado (piso em toda resposta depois da validação). seg-5 risco interno → aplicado em parte (conferência obrigatória e auditada) e risco residual aceito, ver decisões. seg-6 expiração → fora (exige job). seg-7 → aplicado (`no-store`); XSS da gestão é risco geral do `sessionStorage`, fora. seg-8 → aplicado (primeira e última origem, 90 dias). seg-9 → aplicado (`suspeitosAntes`). seg-10 → card de endurecimento do realm. |
+| produto | Aprovar com ajustes | pm-1 contador → aplicado (C2, Gestão). pm-2 o que fazer depois → aplicado (`MENSAGEM_PEDIDO`, texto do suspeito). pm-3 IP → aplicado (`API_TRUST_PROXY`, ponto aberto 5). pm-5 senha perdida → aplicado (gerar outra senha). pm-6 URL fixa → aplicado (`NEXT_PUBLIC_ATENDIMENTO_URL`). pm-8 link só na home → aplicado no C1. pm-9 formato de data → aplicado. pm-4 e pm-7 → card de endurecimento do serviço de autenticação. pm-10 frase do 403 → não aplicado, ver decisões. pm-11 → resolvido pelo contador. |
+| arquiteto | Aprovar com ajustes | arq-1 limite global → aplicado (`trust proxy` por variável, ponto aberto 5). arq-2 prova do logout → aplicado (token anterior responde 401 depois da aprovação). arq-3 api-client → aplicado (atendimento com `fetch` direto, `pedir` exportado). arq-4 auditoria → aplicado (na transação; queda descrita). arq-5 → aplicado (`for update of ps`, timeout 10 s). arq-6 → aplicado (advisory lock). arq-7 → aplicado. arq-8 → aplicado (409 profissional não ativo). arq-9 autoaprovação → removida (nunca dispara; o ator é sempre administrador). arq-10 → aplicado (`randomUUID()`; dependência da `feat/24-login` no ponto aberto 4). arq-11 → aplicado (ponto aberto 5). |
+| seguranca | Aprovar com ajustes | seg-1 reabrir aprovado → aplicado (bloqueante). seg-2 → aplicado (advisory lock, IPv6 /64, topologia no ponto aberto 5). seg-3 → aplicado (415 sem JSON). seg-4 → aplicado (piso em toda resposta depois da validação). seg-5 risco interno → aplicado em parte (conferência obrigatória e auditada) e risco residual aceito, ver decisões. seg-6 expiração → fora (exige job). seg-7 → aplicado (`no-store`); XSS da gestão é risco geral do `sessionStorage`, fora. seg-8 → aplicado (primeira e última origem, 90 dias). seg-9 → aplicado (`suspeitosAntes`). seg-10 → card de endurecimento do serviço de autenticação. |
 
 Nenhum achado `alta` de produto ou segurança ficou contestado por outro papel.
 

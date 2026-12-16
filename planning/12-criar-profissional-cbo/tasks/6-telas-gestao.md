@@ -7,7 +7,7 @@
 You are implementing part of a larger feature. Read this first:
 - **Spec**: [`planning/12-criar-profissional-cbo/spec.md`](../spec.md) — ALL requirements, technical decisions, patterns and standards. Follow it strictly; do not deviate. If reality contradicts the spec, STOP and follow the deviation protocol (do not improvise silently).
 
-Premises this task leans on, from `## Premissas medidas`: `apps/gestao/app/page.tsx` has no professional form; the Keycloak client already allows `http://localhost:3013/*`.
+Premises this task leans on, from `## Premissas medidas`: `apps/gestao/app/page.tsx` has no professional form; the gestão app has its own login form that calls the authentication service and keeps the opaque token in `sessionStorage`.
 
 The code lives in this repository (`toda-saude-municipal-ia/`), its own git repository. Run every git command from its root. Work happens on the feature branch named in the spec's `## Execution` (already checked out by `/gm-implement`).
 
@@ -17,7 +17,7 @@ This is task 6 of 7. Tasks 1 to 5 are already in the codebase.
 
 Spec section: `### Gestão` and `### Cliente HTTP`.
 
-In: the pages under `apps/gestao/app/cadastros/profissionais/`, `packages/api-client/src/profissionais.ts`, and `NEXT_PUBLIC_KEYCLOAK_URL` on `apps/gestao/docker-compose.yml`. The temporary password stays in React state only.
+In: the pages under `apps/gestao/app/cadastros/profissionais/`, `packages/api-client/src/profissionais.ts`, and `NEXT_PUBLIC_AUTENTICACAO_URL` on `apps/gestao/docker-compose.yml`. The temporary password stays in React state only.
 
 Out: `apps/atendimento`, and any change to the API routes.
 

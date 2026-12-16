@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
-import { portasDoAmbiente } from "./auth/keycloak.ts";
+import { portasDaAutenticacao } from "./auth/autenticacao.ts";
 import { AppModule } from "./app.module.ts";
 import { minioDaCampanha } from "./campanhas/minio.ts";
 import { ligarCors } from "./cors.ts";
@@ -12,7 +12,7 @@ async function bootstrap() {
   try {
     await migrar(pool);
     const app = await NestFactory.create(
-      AppModule.register({ pool, portas: portasDoAmbiente(), arquivos: minioDaCampanha() }),
+      AppModule.register({ pool, portas: portasDaAutenticacao(), arquivos: minioDaCampanha() }),
     );
     ligarCors(app);
     await app.listen(Number(process.env.PORT ?? 4010), "0.0.0.0");

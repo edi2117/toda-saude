@@ -14,7 +14,7 @@ export async function lerEu(autorizacao: string | undefined, deps: Dependencias)
   if (situacao === "convite_pendente") {
     let acoes: string[];
     try {
-      acoes = await deps.portas.lerAcoesRequeridas(sessao.keycloakId);
+      acoes = await deps.portas.lerAcoesRequeridas(sessao.contaId);
     } catch (erro) {
       if (erro instanceof ErroHttp) throw erro;
       throw new ErroHttp(502, "Não foi possível confirmar o login.");

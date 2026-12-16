@@ -1,51 +1,96 @@
-import { guardarToken } from "./sessao";
+import { urlDaApiPublica } from "./acesso";
+import { guardarToken, guardarUsuario, lerToken, lerUsuario, type UsuarioSessao } from "./sessao";
 
-const CLIENTE = "todasaude-web";
-
-export function urlEsqueciSenha(keycloakUrl: string) {
-  const base = keycloakUrl.replace(/\/$/, "");
-  return `${base}/realms/todasaude/login-actions/reset-credentials?client_id=${CLIENTE}`;
+export function urlDaAutenticacao() {
+  return process.env.NEXT_PUBLIC_AUTENTICACAO_URL ?? "http://localhost:4020";
 }
 
-export async function autenticar(keycloakUrl: string, login: string, senha: string) {
-  const corpo = new URLSearchParams({
-    grant_type: "password",
-    client_id: CLIENTE,
-    username: login,
-    password: senha,
-    scope: "openid",
-  });
+export function urlEsqueciSenha() {
+  return "/entrar/esqueci";
+}
+
+export async function autenticar(login: string, senha: string) {
   let resposta: Response;
   try {
-    resposta = await fetch(
-      `${keycloakUrl.replace(/\/$/, "")}/realms/todasaude/protocol/openid-connect/token`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: corpo,
-      },
-    );
+    resposta = await fetch(`${urlDaAutenticacao()}/v1/sessoes`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ login, senha }),
+    });
   } catch {
     return false;
   }
   if (!resposta.ok) return false;
-  const json = (await resposta.json()) as { access_token?: unknown };
-  const token = json.access_token;
-  if (typeof token !== "string" || !papelGestao(token)) return false;
-  guardarToken(token);
+  const json = (await resposta.json()) as {
+    token?: unknown;
+    papel?: unknown;
+    nome?: unknown;
+    email?: unknown;
+  };
+  if (typeof json.token !== "string" || json.papel !== "gestao") return false;
+  guardarToken(json.token);
+  guardarUsuario({
+    nome: typeof json.nome === "string" ? json.nome : "",
+    email: typeof json.email === "string" ? json.email : "",
+    papel: "gestao",
+    tipo: "",
+    situacao: "",
+  });
+  guardarUsuario(await usuarioDaSessao(json.token));
   return true;
 }
 
-function papelGestao(token: string) {
-  const parte = token.split(".")[1];
-  if (!parte) return false;
+export async function redefinirSenha(login: string, senha: string) {
+  let resposta: Response;
   try {
-    const padded =
-      parte.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - (parte.length % 4)) % 4);
-    const json = JSON.parse(atob(padded)) as { realm_access?: { roles?: unknown } };
-    const papeis = json.realm_access?.roles;
-    return Array.isArray(papeis) && papeis.includes("gestao");
+    resposta = await fetch(`${urlDaAutenticacao()}/v1/senha/redefinir`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ login, senha }),
+    });
   } catch {
     return false;
   }
+  return resposta.ok;
+}
+
+export async function garantirUsuarioDaSessao(): Promise<UsuarioSessao | null> {
+  const ja = lerUsuario();
+  if (ja && (ja.nome || ja.email)) return ja;
+  const token = lerToken();
+  if (!token) return null;
+  const usuario = await usuarioDaSessao(token);
+  if (!usuario.nome && !usuario.email) return null;
+  guardarUsuario(usuario);
+  return usuario;
+}
+
+async function usuarioDaSessao(token: string): Promise<UsuarioSessao> {
+  const usuario: UsuarioSessao = {
+    nome: lerUsuario()?.nome ?? "",
+    email: lerUsuario()?.email ?? "",
+    papel: "gestao",
+    tipo: "",
+    situacao: "",
+  };
+  try {
+    const resposta = await fetch(`${urlDaApiPublica()}/eu`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!resposta.ok) return usuario;
+    const corpo = (await resposta.json()) as {
+      email?: unknown;
+      papel?: unknown;
+      tipo?: unknown;
+      situacao?: unknown;
+    };
+    if (typeof corpo.email === "string") usuario.email = corpo.email;
+    if (typeof corpo.papel === "string") usuario.papel = corpo.papel;
+    if (typeof corpo.tipo === "string") usuario.tipo = corpo.tipo;
+    if (typeof corpo.situacao === "string") usuario.situacao = corpo.situacao;
+  } catch {
+    return usuario;
+  }
+  return usuario;
 }

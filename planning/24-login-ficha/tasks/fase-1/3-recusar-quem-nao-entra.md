@@ -13,12 +13,12 @@ The code lives in this checkout of `edi2117/health_promotion` — **its own git 
 This is task 3 of 4. Tasks 1 and 2 are already in the codebase: a valid cidadão and a gestão user can log in, and `GET /v1/eu/cadastro` returns only that citizen's record.
 
 Premises this task leans on, from `## Premissas medidas`:
-- A wrong password on the Keycloak password grant returns 401 `invalid_grant`.
+- A wrong password on the authentication service's `POST /v1/sessoes` returns 401 `{ "mensagem" }`.
 - There is still no user table data except what the tests insert. An unknown email is an email with no `usuario` row.
 
 ## Scope
 
-The refusal branches of `## Implementation Details` / `### Sessão`: unknown email, wrong password of an active account, `bloqueado`, `convite_pendente`, inactive patient, citizen without a `paciente` row, and the other refusal statuses that same section names (papel missing or ambiguous, papel that does not match `usuario.tipo`, Keycloak unavailable, Redis write failure). Do not change the success path except where a refusal must leave it untouched.
+The refusal branches of `## Implementation Details` / `### Sessão`: unknown email, wrong password of an active account, `bloqueado`, `convite_pendente`, inactive patient, citizen without a `paciente` row, and the other refusal statuses that same section names (papel outside the valid list, papel that does not match `usuario.tipo`, authentication service unavailable, Redis write failure). Do not change the success path except where a refusal must leave it untouched.
 
 Out of scope: expiry, logout, `PATCH`, photo, cancel, and the gestão list, inactivate, and reactivate routes.
 
