@@ -61,7 +61,7 @@ export type ListaCampanhasProps = {
   colunas?: ColunaCampanha[];
   /** Mostra o campo de busca por título e subtítulo. Padrão: true. */
   busca?: boolean;
-  /** Linhas por página. Padrão: 20. */
+  /** Linhas por página. Padrão: 15. */
   tamanhoPagina?: number;
   /** Legenda da tabela, lida por leitor de tela. */
   legenda?: string;
@@ -78,7 +78,7 @@ export function ListaCampanhas({
   previa = true,
   colunas = TODAS_AS_COLUNAS,
   busca = true,
-  tamanhoPagina = 20,
+  tamanhoPagina = 15,
   legenda = "Lista de campanhas",
   vazio = "Nenhuma campanha cadastrada.",
   hoje,
