@@ -11,6 +11,8 @@ const clienteCampanhas = readFileSync("packages/api-client/src/campanhas.ts", "u
 const indiceCliente = readFileSync("packages/api-client/src/index.ts", "utf8");
 const dialogo = readFileSync("apps/gestao/components/ui/dialog.tsx", "utf8");
 const pacoteGestao = readFileSync("apps/gestao/package.json", "utf8");
+const campanhaWeb = readFileSync("apps/gestao/components/campanha-web.tsx", "utf8");
+const hookImagens = readFileSync("apps/gestao/components/use-imagens-campanha.ts", "utf8");
 const aviso = readFileSync("apps/gestao/app/aviso.tsx", "utf8");
 const layout = readFileSync("apps/gestao/app/layout.tsx", "utf8");
 const sessao = readFileSync("apps/gestao/app/cadastros/profissionais/sessao.ts", "utf8");
@@ -67,6 +69,22 @@ test("critério 5: ui/dialog.tsx é o Dialog do Radix e o app declara a dependê
   assert.ok(dialogo.includes("export function DialogContent"));
   assert.ok(dialogo.includes("Fechar"));
   assert.ok(pacoteGestao.includes('"@radix-ui/react-dialog"'));
+});
+
+test("critério 5: CampanhaWeb mostra o folder em 16:9 e a descrição com quebras de linha", () => {
+  assert.ok(campanhaWeb.includes("whitespace-pre-line"));
+  assert.ok(campanhaWeb.includes("aspect-video"));
+  assert.ok(campanhaWeb.includes("Sem folder"));
+  assert.ok(campanhaWeb.includes("alt={`Folder da campanha ${campanha.titulo}`}"));
+  assert.equal(campanhaWeb.includes("useState"), false);
+});
+
+test("critério 3: o hook baixa só campanhas com imagem e revoga os endereços temporários", () => {
+  assert.ok(hookImagens.startsWith('"use client"'));
+  assert.ok(hookImagens.includes("baixarImagemCampanha(base, token, id)"));
+  assert.ok(hookImagens.includes(".filter((c) => c.temImagem)"));
+  assert.ok(hookImagens.includes("URL.createObjectURL"));
+  assert.ok((hookImagens.match(/URL\.revokeObjectURL/g) ?? []).length >= 2);
 });
 
 test("formulário traz os campos, a legenda do folder e sem required", () => {

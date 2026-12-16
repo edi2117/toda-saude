@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 
 # Task 5: `CampanhaWeb` e o hook `useImagensCampanha`
 
