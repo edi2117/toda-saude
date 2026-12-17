@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from "@nestjs/common";
 import type { Pool } from "pg";
+import { AtendimentoController } from "./atendimento/atendimento.controller.ts";
 import { POOL, PORTAS, type PortasAutenticacao } from "./auth/portas.ts";
 import { EuController as CadastroEuController } from "./cadastro/eu.controller.ts";
 import { ARQUIVOS_CAMPANHA, type PortasArquivo } from "./campanhas/arquivos.ts";
@@ -30,6 +31,7 @@ export class AppModule {
         ProfissionaisController,
         CampanhasController,
         UnidadeController,
+        AtendimentoController,
         EuController,
         CadastroEuController,
         SessaoController,

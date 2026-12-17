@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 1
 Toca: `services/api/src/atendimento/equipe.ts`, `services/api/src/atendimento/esquemas.ts`, `services/api/src/atendimento/pacientes.ts`, `services/api/src/atendimento/agenda.ts`, `services/api/src/atendimento/atendimento.controller.ts`, `services/api/src/app.module.ts`, `services/api/test/agenda.test.ts`
@@ -60,10 +60,10 @@ Acceptance criteria covered: 1, 2, 3 e 4 (lado da API) e a leitura das próximas
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
-- [ ] Banco, processos e chaves de Redis criados por esta task apagados
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
+- [x] Banco, processos e chaves de Redis criados por esta task apagados
 
 ## Workflow
 
