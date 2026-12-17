@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `services/autenticacao/src/aplicacao/contas.ts`, `services/autenticacao/src/adaptadores/http/sessoes.controller.ts`, `services/autenticacao/test/senhas.spec.ts`
@@ -45,10 +45,10 @@ Acceptance criteria covered: 10 (lado do serviço).
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
-- [ ] Banco, processos e chaves de Redis criados por esta task apagados
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
+- [x] Banco, processos e chaves de Redis criados por esta task apagados
 
 ## Workflow
 

@@ -1,9 +1,15 @@
-import { Body, Controller, Delete, Get, Headers, HttpException, Inject, Post } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, HttpException, Inject, Post, Put } from "@nestjs/common";
 import { entrar } from "../../aplicacao/entrar";
 import { sair, validar } from "../../aplicacao/sessao";
-import { redefinirPeloLogin } from "../../aplicacao/contas";
+import {
+  redefinirPeloLogin,
+  SenhaNaoConfere,
+  SenhaRecusada,
+  SessaoInvalida,
+  trocarSenhaTemporaria,
+} from "../../aplicacao/contas";
 import type { Dependencias } from "../../portas/repositorios";
-import { CONFIG, DEPS, tokenDoBearer, type Configuracao } from "./comum";
+import { CONFIG, DEPS, responderErro, tokenDoBearer, type Configuracao } from "./comum";
 
 @Controller("v1")
 export class SessoesController {
@@ -34,6 +40,24 @@ export class SessoesController {
   async encerrar(@Headers("authorization") autorizacao?: string) {
     await sair(this.deps, tokenDoBearer(autorizacao));
     return { ok: true };
+  }
+
+  @Put("senha")
+  async trocarSenha(
+    @Headers("authorization") autorizacao: string | undefined,
+    @Body() corpo: { senhaAtual?: unknown; senhaNova?: unknown },
+  ) {
+    const senhaAtual = typeof corpo?.senhaAtual === "string" ? corpo.senhaAtual : "";
+    const senhaNova = typeof corpo?.senhaNova === "string" ? corpo.senhaNova : "";
+    try {
+      await trocarSenhaTemporaria(this.deps, tokenDoBearer(autorizacao), senhaAtual, senhaNova);
+      return { ok: true };
+    } catch (erro) {
+      if (erro instanceof SessaoInvalida) throw new HttpException({ mensagem: erro.message }, 401);
+      if (erro instanceof SenhaNaoConfere) throw new HttpException({ mensagem: erro.message }, 403);
+      if (erro instanceof SenhaRecusada) throw new HttpException({ mensagem: erro.message }, 400);
+      responderErro(erro);
+    }
   }
 
   @Post("senha/redefinir")

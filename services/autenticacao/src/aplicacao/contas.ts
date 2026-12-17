@@ -1,8 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { Conta, Dependencias } from "../portas/repositorios";
+import { validar } from "./sessao";
+
+const SENHA_MINIMA = 8;
+const SENHA_MAXIMA = 128;
 
 export class ConflitoConta extends Error {}
 export class ContaAusente extends Error {}
+export class SessaoInvalida extends Error {}
+export class SenhaNaoConfere extends Error {}
+export class SenhaRecusada extends Error {}
 
 export type NovaConta = {
   login: string;
@@ -50,6 +57,26 @@ export async function definirSenha(
     senhaTemporaria: temporaria,
   });
   await deps.repositorioSessoes.apagarDaConta(id);
+}
+
+export async function trocarSenhaTemporaria(
+  deps: Dependencias,
+  token: string,
+  senhaAtual: string,
+  senhaNova: string,
+): Promise<void> {
+  const sessao = await validar(deps, token);
+  const conta = sessao ? await deps.repositorioContas.porId(sessao.contaId) : null;
+  if (!conta?.ativo) throw new SessaoInvalida("Sessão inválida.");
+  if (!conta.senhaTemporaria) throw new ConflitoConta("A senha desta conta já foi definida.");
+  if (!(await deps.senhas.confere(senhaAtual, conta.senhaHash))) {
+    throw new SenhaNaoConfere("A senha atual não confere.");
+  }
+  if (senhaNova.length < SENHA_MINIMA || senhaNova.length > SENHA_MAXIMA) {
+    throw new SenhaRecusada("A senha nova precisa ter de 8 a 128 caracteres.");
+  }
+  if (senhaNova === senhaAtual) throw new SenhaRecusada("Escolha uma senha diferente da atual.");
+  await definirSenha(deps, conta.id, senhaNova, false);
 }
 
 export async function lerConta(deps: Dependencias, id: string): Promise<Conta | null> {
