@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 5
 Depende de: 3, 5, 6
 Toca: `apps/atendimento/app/agenda/expediente/`
@@ -47,10 +47,10 @@ Acceptance criteria covered: 4 (tela).
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
-- [ ] Banco, processos e chaves de Redis criados por esta task apagados
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
+- [x] Banco, processos e chaves de Redis criados por esta task apagados
 
 ## Workflow
 
