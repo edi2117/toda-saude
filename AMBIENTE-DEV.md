@@ -10,7 +10,7 @@ O ambiente dev é o único lugar onde o stack Docker sobe para teste local. Ele 
 4. Depois do merge, `./dev.sh sync` atualiza o checkout dev e recria o stack. O teste de aceite da task é feito aqui.
 5. Quando `dev` estiver testada, `./dev.sh promote` abre a PR de `dev` para `main`.
 
-Para ter dados de exemplo no ambiente dev, rode `./dev.sh seed`. Ele cria 36 campanhas em andamento, agendadas e encerradas, com folder (o bastante para 3 páginas de 15), e pode ser repetido: título que já existe é pulado.
+Para ter dados de exemplo no ambiente dev, rode `./dev.sh seed` (ou `./dev.sh seed campanhas` / `./dev.sh seed unidades`). Ele cria 36 campanhas (3 páginas de 15) e 45 unidades de saúde (3 páginas de 20), e pode ser repetido: registros que já existem são pulados.
 
 ## Regras
 
