@@ -9,7 +9,7 @@
 #   ./dev.sh pr [titulo]            publica a branch atual e abre PR contra dev
 #   ./dev.sh sync                   atualiza o checkout dev e recria o stack
 #   ./dev.sh status                 mostra o que o ambiente está rodando
-#   ./dev.sh seed                   cria campanhas de exemplo no ambiente dev (idempotente)
+#   ./dev.sh seed [campanhas|unidades]  cria dados de exemplo no ambiente dev (idempotente)
 #   ./dev.sh promote                abre PR de dev para main
 #
 # Pode ser chamado de qualquer worktree do repositório.
@@ -202,6 +202,20 @@ cmd_promote() {
     --body "Tudo o que está em \`dev\` e foi testado no ambiente dev local."
 }
 
+cmd_seed() {
+  precisa node
+  local alvo=${1:-tudo}
+  case "$alvo" in
+    campanhas) node "$aqui/dev/semente/campanhas.mjs" ;;
+    unidades) node "$aqui/dev/semente/unidades.mjs" ;;
+    tudo)
+      node "$aqui/dev/semente/campanhas.mjs"
+      node "$aqui/dev/semente/unidades.mjs"
+      ;;
+    *) die "Uso: ./dev.sh seed [campanhas|unidades]" ;;
+  esac
+}
+
 main() {
   local cmd=${1:-}
   shift || true
@@ -210,7 +224,7 @@ main() {
     pr) cmd_pr "$@" ;;
     sync) cmd_sync ;;
     status) cmd_status ;;
-    seed) precisa node; node "$aqui/dev/semente/campanhas.mjs" ;;
+    seed) cmd_seed "$@" ;;
     promote) cmd_promote ;;
     *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
   esac
