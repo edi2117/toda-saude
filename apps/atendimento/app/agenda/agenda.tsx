@@ -14,6 +14,8 @@ import {
 import { esquecerToken, lerToken, sair, sessaoAcabou, urlDaApi } from "../sessao";
 import { BuscaPaciente } from "./busca-paciente";
 import { formatarCpf, formatarMomento } from "./eventos";
+import { ModalConfirmacao } from "./modal-confirmacao";
+import { ModalDetalhes } from "./modal-detalhes";
 
 const Grade = dynamic(() => import("./grade"), {
   ssr: false,
@@ -21,6 +23,7 @@ const Grade = dynamic(() => import("./grade"), {
 });
 
 const SESSAO_INCERTA = "Não foi possível confirmar a sessão. Tente novamente.";
+const DIFERENCA_TOLERADA = 5 * 60 * 1000;
 
 /** Devolve a mensagem para mostrar no lugar, ou `null` quando a tela inteira vai mudar. */
 export type TratarFalha = (falha: { status: number; mensagem: string }) => Promise<string | null>;
@@ -133,69 +136,188 @@ function AgendaDoPaciente({
 }) {
   const [especialidade, setEspecialidade] = useState("");
   const [profissionalId, setProfissionalId] = useState("");
+  const [aberto, setAberto] = useState<ModalAberto | null>(null);
+  const [reagendando, setReagendando] = useState<Agendamento | null>(null);
+  const [aviso, setAviso] = useState("");
+  const [recarga, setRecarga] = useState(0);
+  const relogio = useRelogio();
+  const origem = useRef<string | null>(null);
+  const consultas = useLista(
+    () => listarConsultasDoPaciente(urlDaApi(), token, paciente.id),
+    tratarFalha,
+  );
   const profissional = profissionais.itens?.find(({ id }) => id === profissionalId);
+
+  useEffect(devolverFoco, [aberto, consultas.itens]);
+
+  // entrar e sair do reagendamento tira de cena o que estava focado
+  useEffect(() => {
+    if (origem.current) focarTitulo();
+  }, [reagendando]);
+
+  // O modal já devolve o foco ao fechar; aqui entra o caso de a origem ter sido redesenhada ou sumido.
+  function devolverFoco() {
+    if (!origem.current || document.querySelector("dialog[open]")) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const elemento = document.querySelector<HTMLElement>(
+      `[data-origem="${CSS.escape(origem.current)}"]`,
+    );
+    const focavel = elemento?.matches("button, [tabindex]")
+      ? elemento
+      : elemento?.querySelector<HTMLElement>("[tabindex]");
+    if (focavel) focavel.focus();
+    else focarTitulo();
+  }
 
   function escolherEspecialidade(nova: string) {
     setEspecialidade(nova);
     if (nova && profissional?.especialidade !== nova) setProfissionalId("");
   }
 
-  function escolherDaConsulta({ profissional: escolhido }: Agendamento) {
+  function abrir(modal: ModalAberto, idDaOrigem: string) {
+    origem.current = idDaOrigem;
+    setAviso("");
+    setAberto(modal);
+  }
+
+  function abrirDoCartao(consulta: Agendamento) {
+    const escolhido = consulta.profissional;
     setProfissionalId(escolhido.id);
     if (especialidade && especialidade !== escolhido.especialidade) {
       setEspecialidade(escolhido.especialidade);
     }
+    if (!profissionais.itens?.some(({ id }) => id === escolhido.id)) profissionais.recarregar();
+    abrir({ tipo: "detalhes", consulta }, origemNoCartao(consulta));
+  }
+
+  function recarregar() {
+    setRecarga((atual) => atual + 1);
+    consultas.recarregar();
+  }
+
+  function concluir(mensagem: string) {
+    setAberto(null);
+    setReagendando(null);
+    setAviso(mensagem);
+    recarregar();
+    // quem não atende mais sai da lista quando a última consulta é cancelada
+    if (!profissional?.agendavel) profissionais.recarregar();
   }
 
   return (
     <div className="colunas">
       <div className="coluna">
         <CartaoPaciente
-          token={token}
           paciente={paciente}
+          consultas={consultas}
+          travado={reagendando !== null}
           aoTrocar={aoTrocar}
-          aoEscolherConsulta={escolherDaConsulta}
-          tratarFalha={tratarFalha}
+          aoEscolherConsulta={abrirDoCartao}
         />
         <Filtros
           profissionais={profissionais}
           especialidade={especialidade}
           profissionalId={profissionalId}
+          travado={reagendando !== null}
           aoEscolherEspecialidade={escolherEspecialidade}
           aoEscolherProfissional={setProfissionalId}
         />
       </div>
-      {profissional ? (
-        <Grade
-          key={profissional.id}
+      <div className="coluna">
+        <div className="avisos" aria-live="polite">
+          {aviso ? <p className="situacao">{aviso}</p> : null}
+          {reagendando ? (
+            <div className="faixa">
+              <p>
+                Reagendando a consulta de {reagendando.paciente.nome},{" "}
+                {formatarMomento(reagendando.inicio)}. Escolha um horário livre.
+              </p>
+              <button className="btn" type="button" onClick={() => setReagendando(null)}>
+                Desistir
+              </button>
+            </div>
+          ) : null}
+        </div>
+        {profissional ? (
+          <Grade
+            key={profissional.id}
+            token={token}
+            profissional={profissional}
+            relogio={relogio}
+            recarga={recarga}
+            tratarFalha={tratarFalha}
+            aoAtualizar={devolverFoco}
+            aoAcionarLivre={(inicio) => abrir({ tipo: "confirmacao", inicio }, `livre-${inicio}`)}
+            aoAcionarOcupado={
+              reagendando
+                ? undefined
+                : (consulta) => abrir({ tipo: "detalhes", consulta }, consulta.id)
+            }
+          />
+        ) : (
+          <p className="cartao">Escolha um profissional para ver a agenda.</p>
+        )}
+      </div>
+      {aberto?.tipo === "confirmacao" && profissional ? (
+        <ModalConfirmacao
           token={token}
+          paciente={paciente}
           profissional={profissional}
+          inicio={aberto.inicio}
+          reagendando={reagendando}
+          aoGravar={() => concluir(reagendando ? "Consulta reagendada." : "Consulta marcada.")}
+          aoRecarregar={recarregar}
+          aoFechar={() => setAberto(null)}
           tratarFalha={tratarFalha}
         />
-      ) : (
-        <p className="cartao">Escolha um profissional para ver a agenda.</p>
-      )}
+      ) : null}
+      {aberto?.tipo === "detalhes" ? (
+        <ModalDetalhes
+          token={token}
+          consulta={aberto.consulta}
+          futura={aberto.consulta.inicio > relogio.agora().toISOString().slice(0, 16)}
+          agendavel={profissional?.agendavel ?? false}
+          aoReagendar={() => {
+            setReagendando(aberto.consulta);
+            setAberto(null);
+          }}
+          aoCancelar={() => concluir("Consulta cancelada.")}
+          aoRecarregar={recarregar}
+          aoFechar={() => setAberto(null)}
+          tratarFalha={tratarFalha}
+        />
+      ) : null}
     </div>
   );
 }
 
+type ModalAberto =
+  | { tipo: "confirmacao"; inicio: string }
+  | { tipo: "detalhes"; consulta: Agendamento };
+
+function origemNoCartao(consulta: Agendamento): string {
+  return `cartao-${consulta.id}`;
+}
+
+function focarTitulo() {
+  const titulo =
+    document.getElementById("titulo-grade") ?? document.getElementById("titulo-paciente");
+  titulo?.focus();
+}
+
 function CartaoPaciente({
-  token,
   paciente,
+  consultas,
+  travado,
   aoTrocar,
   aoEscolherConsulta,
-  tratarFalha,
 }: {
-  token: string;
   paciente: PacienteAgenda;
+  consultas: Lista<Agendamento>;
+  travado: boolean;
   aoTrocar: () => void;
   aoEscolherConsulta: (consulta: Agendamento) => void;
-  tratarFalha: TratarFalha;
 }) {
-  const consultas = useLista(
-    () => listarConsultasDoPaciente(urlDaApi(), token, paciente.id),
-    tratarFalha,
-  );
   const titulo = useRef<HTMLHeadingElement>(null);
 
   // o botão que fixou o paciente saiu da tela junto com a busca
@@ -218,7 +340,12 @@ function CartaoPaciente({
         <ul className="lista-botoes">
           {consultas.itens.map((consulta) => (
             <li key={consulta.id}>
-              <button type="button" onClick={() => aoEscolherConsulta(consulta)}>
+              <button
+                type="button"
+                data-origem={origemNoCartao(consulta)}
+                disabled={travado}
+                onClick={() => aoEscolherConsulta(consulta)}
+              >
                 {formatarMomento(consulta.inicio)}
                 <small>
                   {consulta.profissional.nome}, {consulta.profissional.especialidade}
@@ -236,12 +363,14 @@ function Filtros({
   profissionais,
   especialidade,
   profissionalId,
+  travado,
   aoEscolherEspecialidade,
   aoEscolherProfissional,
 }: {
   profissionais: Lista<ProfissionalAgenda>;
   especialidade: string;
   profissionalId: string;
+  travado: boolean;
   aoEscolherEspecialidade: (especialidade: string) => void;
   aoEscolherProfissional: (id: string) => void;
 }) {
@@ -249,7 +378,7 @@ function Filtros({
   const especialidades = [...new Set(itens.map((item) => item.especialidade))].sort((a, b) =>
     a.localeCompare(b, "pt-BR"),
   );
-  const carregando = profissionais.itens === null;
+  const desabilitado = travado || profissionais.itens === null;
 
   return (
     <section className="cartao" aria-label="Filtros">
@@ -258,7 +387,7 @@ function Filtros({
         <label htmlFor="especialidade">Especialidade</label>
         <select
           id="especialidade"
-          disabled={carregando}
+          disabled={desabilitado}
           value={especialidade}
           onChange={(evento) => aoEscolherEspecialidade(evento.target.value)}
         >
@@ -272,7 +401,7 @@ function Filtros({
         <label htmlFor="profissional">Profissional</label>
         <select
           id="profissional"
-          disabled={carregando}
+          disabled={desabilitado}
           value={profissionalId}
           onChange={(evento) => aoEscolherProfissional(evento.target.value)}
         >
@@ -335,4 +464,46 @@ function useLista<T>(
   }, []);
 
   return { itens, erro, recarregar: () => void carregar() };
+}
+
+export type Relogio = { agora: () => Date; acertar: (agora: string) => void; versao: number };
+
+/** `versao` muda quando a hora da API corrige a do computador além da tolerância. */
+function useRelogio(): Relogio {
+  const [relogio] = useState(criarRelogio);
+  const [versao, setVersao] = useState(0);
+  return {
+    agora: relogio.agora,
+    acertar(agora) {
+      if (relogio.acertar(agora)) setVersao((atual) => atual + 1);
+    },
+    versao,
+  };
+}
+
+// O FullCalendar lê `now` como texto só na primeira vez; como função, acompanha o relógio da API.
+function criarRelogio() {
+  let desvio = emUtc(agoraEmSaoPaulo()) - Date.now();
+  return {
+    agora: () => new Date(Date.now() + desvio),
+    acertar(agora: string): boolean {
+      const anterior = desvio;
+      desvio = emUtc(agora) - Date.now();
+      return Math.abs(desvio - anterior) > DIFERENCA_TOLERADA;
+    },
+  };
+}
+
+function agoraEmSaoPaulo(): string {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Sao_Paulo",
+    dateStyle: "short",
+    timeStyle: "short",
+  })
+    .format(new Date())
+    .replace(" ", "T");
+}
+
+function emUtc(momento: string): number {
+  return Date.parse(`${momento}Z`);
 }

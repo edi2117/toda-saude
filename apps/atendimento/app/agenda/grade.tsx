@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { DatesSetArg, EventClickArg } from "@fullcalendar/core";
+import type { DatesSetArg, EventClickArg, EventMountArg } from "@fullcalendar/core";
 import ptBr from "@fullcalendar/core/locales/pt-br";
 import listPlugin from "@fullcalendar/list";
 import FullCalendar from "@fullcalendar/react";
@@ -14,34 +14,38 @@ import {
   type ProfissionalAgenda,
 } from "@todasaude/api-client";
 import { urlDaApi } from "../sessao";
-import type { TratarFalha } from "./agenda";
+import type { Relogio, TratarFalha } from "./agenda";
 import { eventosDaAgenda } from "./eventos";
 
 const FALHA = "Não foi possível atualizar a agenda.";
-const DIFERENCA_TOLERADA = 5 * 60 * 1000;
 
 type Periodo = { de: string; ate: string };
 
 export default function Grade({
   token,
   profissional,
+  relogio,
+  recarga,
   tratarFalha,
+  aoAtualizar,
   aoAcionarLivre,
   aoAcionarOcupado,
 }: {
   token: string;
   profissional: ProfissionalAgenda;
+  relogio: Relogio;
+  recarga: number;
   tratarFalha: TratarFalha;
+  aoAtualizar: () => void;
   aoAcionarLivre?: (inicio: string) => void;
   aoAcionarOcupado?: (agendamento: Agendamento) => void;
 }) {
   const [agenda, setAgenda] = useState<Agenda | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
-  const [montagem, setMontagem] = useState(0);
-  const [relogio] = useState(criarRelogio);
   const periodo = useRef<Periodo | null>(null);
   const consulta = useRef(0);
+  const recargaFeita = useRef(recarga);
 
   useEffect(
     () => () => {
@@ -49,6 +53,16 @@ export default function Grade({
     },
     [],
   );
+
+  useEffect(() => {
+    if (recarga === recargaFeita.current) return;
+    recargaFeita.current = recarga;
+    if (periodo.current) void carregar(periodo.current);
+  }, [recarga]);
+
+  useEffect(() => {
+    if (agenda) aoAtualizar();
+  }, [agenda]);
 
   const acionaLivre = Boolean(aoAcionarLivre);
   const acionaOcupado = Boolean(aoAcionarOcupado);
@@ -74,8 +88,7 @@ export default function Grade({
       setAgenda(resposta.corpo);
       setErro("");
       setCarregando(false);
-      // o FullCalendar só recalcula a semana e o dia atual quando monta
-      if (relogio.acertar(resposta.corpo.agora)) setMontagem((atual) => atual + 1);
+      relogio.acertar(resposta.corpo.agora);
       return;
     }
     const mensagem = await tratarFalha(resposta);
@@ -88,7 +101,14 @@ export default function Grade({
     void carregar({ de: dataDe(start), ate: dataDe(end) });
   }
 
-  function aoAcionar({ event }: EventClickArg) {
+  // é por aqui que a tela reencontra o evento depois que a grade se redesenha
+  function marcarOrigem({ el, event }: EventMountArg) {
+    el.dataset.origem = event.id;
+  }
+
+  function aoAcionar({ el, event }: EventClickArg) {
+    // na lista, o clique pode cair fora do título, que é quem recebe foco
+    if (!el.contains(document.activeElement)) el.querySelector<HTMLElement>("[tabindex]")?.focus();
     const { inicio, agendamento } = event.extendedProps as {
       inicio: string;
       agendamento?: Agendamento;
@@ -128,7 +148,8 @@ export default function Grade({
       </p>
       <div className="grade">
         <FullCalendar
-          key={montagem}
+          // só ao montar o FullCalendar recalcula a semana e o dia atual
+          key={relogio.versao}
           plugins={[timeGridPlugin, listPlugin]}
           locale={ptBr}
           timeZone="UTC"
@@ -154,37 +175,11 @@ export default function Grade({
           events={eventos}
           datesSet={aoMudarPeriodo}
           eventClick={aoAcionar}
+          eventDidMount={marcarOrigem}
         />
       </div>
     </section>
   );
-}
-
-// O FullCalendar lê `now` como texto só na primeira vez; como função, acompanha o relógio da API.
-function criarRelogio() {
-  let desvio = emUtc(agoraEmSaoPaulo()) - Date.now();
-  return {
-    agora: () => new Date(Date.now() + desvio),
-    acertar(agora: string): boolean {
-      const anterior = desvio;
-      desvio = emUtc(agora) - Date.now();
-      return Math.abs(desvio - anterior) > DIFERENCA_TOLERADA;
-    },
-  };
-}
-
-function agoraEmSaoPaulo(): string {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "America/Sao_Paulo",
-    dateStyle: "short",
-    timeStyle: "short",
-  })
-    .format(new Date())
-    .replace(" ", "T");
-}
-
-function emUtc(momento: string): number {
-  return Date.parse(`${momento}Z`);
 }
 
 function dataDe(data: Date): string {
