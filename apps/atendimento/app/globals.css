@@ -1,0 +1,411 @@
+:root {
+  --navy: #0f172a;
+  --ink: #0f172a;
+  --muted: #334155;
+  --line: #e2e8f0;
+  --bg: #f8fafc;
+  --card: #ffffff;
+  --teal: #0f766e;
+  --wash: #f0fdfa;
+  --focus: #0369a1;
+  --campo: #64748b;
+  --perigo: #b91c1c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  min-height: 100vh;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+a {
+  color: var(--teal);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: 28px;
+  letter-spacing: -0.03em;
+}
+
+h2 {
+  font-size: 20px;
+}
+
+h3 {
+  font-size: 16px;
+}
+
+/* Página */
+
+.estreito {
+  max-width: 640px;
+  margin: 24px;
+}
+
+.largo {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+}
+
+.cabecalho {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.cabecalho h1 {
+  margin-right: auto;
+}
+
+.colunas {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+
+.coluna {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.cartao {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.cartao p,
+.faixa p {
+  margin: 0;
+}
+
+.faixa {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  background: var(--wash);
+  border: 1px solid var(--teal);
+  border-radius: 12px;
+}
+
+/* Botões */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  background: var(--card);
+  border: 1px solid var(--campo);
+  border-radius: 10px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.btn.primario {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: white;
+}
+
+.btn.perigo {
+  background: var(--perigo);
+  border-color: var(--perigo);
+  color: white;
+}
+
+.acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.lista-botoes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lista-botoes button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.lista-botoes button:hover:not(:disabled) {
+  background: var(--wash);
+  border-color: var(--teal);
+}
+
+.lista-botoes small {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* Formulários */
+
+.formulario {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.campo label,
+.campo legend {
+  font-weight: 600;
+}
+
+.campo input,
+.campo select,
+.campo textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: var(--card);
+  border: 1px solid var(--campo);
+  border-radius: 10px;
+}
+
+.campo textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.dica {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.linha .campo {
+  flex: 1 1 140px;
+  width: auto;
+}
+
+.dia {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.dia legend {
+  padding: 0;
+  font-weight: 700;
+}
+
+/* Mensagens */
+
+.erro,
+.situacao {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 4px solid;
+  border-radius: 8px;
+}
+
+.erro {
+  background: #fef2f2;
+  border-color: var(--perigo);
+  color: #991b1b;
+}
+
+.situacao {
+  background: var(--wash);
+  border-color: var(--teal);
+}
+
+/* Região aria-live que fica montada à espera de texto */
+.situacao:empty {
+  padding: 0;
+  border: 0;
+}
+
+/* Modais */
+
+dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  overflow: auto;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+dialog::backdrop {
+  background: rgb(15 23 42 / 0.55);
+}
+
+.dados {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 16px 0;
+}
+
+.dados dt {
+  color: var(--muted);
+}
+
+.dados dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Grade: a classe do estado vai no evento do FullCalendar */
+
+.livre {
+  --fc-event-bg-color: var(--wash);
+  --fc-event-border-color: var(--teal);
+  --fc-event-text-color: #115e59;
+}
+
+.ocupado {
+  --fc-event-bg-color: var(--navy);
+  --fc-event-border-color: var(--navy);
+  --fc-event-text-color: #ffffff;
+}
+
+.bloqueado {
+  --fc-event-bg-color: #e2e8f0;
+  --fc-event-border-color: #64748b;
+  --fc-event-text-color: #334155;
+}
+
+.grade {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.grade .fc {
+  --fc-today-bg-color: #fefce8;
+  --fc-non-business-color: rgb(100 116 139 / 0.18);
+  --fc-now-indicator-color: var(--perigo);
+  --fc-button-bg-color: var(--navy);
+  --fc-button-border-color: var(--navy);
+  --fc-button-hover-bg-color: #1e293b;
+  --fc-button-hover-border-color: #1e293b;
+  --fc-button-active-bg-color: var(--teal);
+  --fc-button-active-border-color: var(--teal);
+}
+
+.grade .fc .fc-button {
+  min-height: 44px;
+}
+
+.grade .fc .livre,
+.grade .fc .ocupado {
+  cursor: pointer;
+}
+
+.grade .fc .fc-timegrid-event.livre {
+  border-style: dashed;
+}
+
+.grade .fc .fc-timegrid-event.bloqueado {
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 6px,
+    rgb(100 116 139 / 0.2) 6px 12px
+  );
+}
+
+@media (max-width: 980px) {
+  .colunas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .grade .fc {
+    min-width: 760px;
+  }
+}
