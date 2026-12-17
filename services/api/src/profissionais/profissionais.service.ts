@@ -5,6 +5,7 @@ import type { Dependencias } from "../auth/guard.ts";
 import { exigirGestao } from "../auth/guard.ts";
 import { derivarCbo } from "./cbo.ts";
 import { fichaDeCorpo, senhaTemporaria, type Corpo, type EsquemaCorpo } from "./criar.ts";
+import { auditarVinculo, resolverUnidade } from "./unidade.ts";
 
 export type Resumo = {
   id: string;
@@ -82,6 +83,7 @@ type Linha = {
   cnpj: string | null;
   tipo_vinculo: string | null;
   carga_horaria: number | null;
+  unidade_id: string | null;
   tem_foto?: boolean;
 };
 
@@ -102,7 +104,7 @@ const FICHA = `
          p.cpf, p.cns, to_char(p.nascimento, 'YYYY-MM-DD') as nascimento,
          p.sexo, p.cor, p.etnia, p.naturalidade, p.nacionalidade, p.escolaridade,
          p.telefone, p.cep, p.logradouro, p.numero, p.complemento, p.bairro, p.municipio, p.uf,
-         p.cnes, p.cnpj, p.tipo_vinculo, p.carga_horaria,
+         p.cnes, p.cnpj, p.tipo_vinculo, p.carga_horaria, p.unidade_id,
          p.foto_chave is not null as tem_foto
   from profissional p
   join usuario u on u.id = p.usuario_id
@@ -212,6 +214,12 @@ export async function atualizarProfissional(
       if ((cnsRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CNS já cadastrado.");
     }
 
+    const vinculoAnterior = linha.unidade_id;
+    const unidadeId =
+      linha.unidade !== corpo.unidade || vinculoAnterior === null
+        ? await resolverUnidade(cliente, corpo.unidade)
+        : vinculoAnterior;
+
     await cliente.query("update usuario set nome = $1, email = $2 where id = $3", [
       corpo.nome,
       email,
@@ -224,8 +232,9 @@ export async function atualizarProfissional(
            cpf = $9, cns = $10, nascimento = $11, sexo = $12, cor = $13, etnia = $14,
            naturalidade = $15, nacionalidade = $16, escolaridade = $17, telefone = $18,
            cep = $19, logradouro = $20, numero = $21, complemento = $22, bairro = $23,
-           municipio = $24, uf = $25, cnes = $26, cnpj = $27, tipo_vinculo = $28, carga_horaria = $29
-       where id = $30`,
+           municipio = $24, uf = $25, cnes = $26, cnpj = $27, tipo_vinculo = $28, carga_horaria = $29,
+           unidade_id = $30
+       where id = $31`,
       [
         corpo.cbo,
         derivado.papel,
@@ -256,9 +265,19 @@ export async function atualizarProfissional(
         corpo.cnpj === "" ? null : corpo.cnpj,
         corpo.tipoVinculo === "" ? null : corpo.tipoVinculo,
         corpo.cargaHoraria,
+        unidadeId,
         pedido.id,
       ],
     );
+    if (unidadeId !== vinculoAnterior) {
+      await auditarVinculo(cliente, {
+        autorId: ator.usuarioId,
+        profissionalId: pedido.id,
+        acao: "editar",
+        anterior: vinculoAnterior,
+        novo: unidadeId,
+      });
+    }
 
     try {
       await deps.portas.atualizarLogin({

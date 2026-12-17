@@ -5,6 +5,7 @@ import { ErroHttp } from "../auth/erro.ts";
 import type { Dependencias } from "../auth/guard.ts";
 import { exigirGestao } from "../auth/guard.ts";
 import { derivarCbo } from "./cbo.ts";
+import { auditarVinculo, resolverUnidade } from "./unidade.ts";
 
 const ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 
@@ -194,17 +195,18 @@ export async function criarProfissional(
        values ($1, $2, $3, $4, 'profissional', 'convite_pendente')`,
       [usuarioId, loginId, email, corpo.nome],
     );
+    const unidadeId = await resolverUnidade(cliente, corpo.unidade);
     await cliente.query(
       `insert into profissional (
          id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea,
          cpf, cns, nascimento, sexo, cor, etnia, naturalidade, nacionalidade, escolaridade,
          telefone, cep, logradouro, numero, complemento, bairro, municipio, uf,
-         cnes, cnpj, tipo_vinculo, carga_horaria
+         cnes, cnpj, tipo_vinculo, carga_horaria, unidade_id
        ) values (
          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
          $11, $12, $13, $14, $15, $16, $17, $18, $19,
          $20, $21, $22, $23, $24, $25, $26, $27,
-         $28, $29, $30, $31
+         $28, $29, $30, $31, $32
        )`,
       [
         profissionalId,
@@ -238,8 +240,18 @@ export async function criarProfissional(
         nuloSeVazio(corpo.cnpj),
         nuloSeVazio(corpo.tipoVinculo),
         corpo.cargaHoraria,
+        unidadeId,
       ],
     );
+    if (unidadeId !== null) {
+      await auditarVinculo(cliente, {
+        autorId: ator.usuarioId,
+        profissionalId,
+        acao: "criar",
+        anterior: null,
+        novo: unidadeId,
+      });
+    }
     await cliente.query("commit");
   } catch (erro) {
     try {
