@@ -41,7 +41,7 @@ export function texto(rotulo: string, maximo: number) {
     .max(maximo, `${rotulo} aceita no máximo ${maximo} caracteres.`);
 }
 
-function soDigitos(valor: unknown): unknown {
+export function soDigitos(valor: unknown): unknown {
   if (typeof valor !== "string") return valor;
   return valor.replace(/\D/g, "");
 }
@@ -55,7 +55,7 @@ function digitos(mensagem: string, regra: RegExp) {
   );
 }
 
-function cpfValido(digitosCpf: string): boolean {
+export function cpfValido(digitosCpf: string): boolean {
   if (!/^\d{11}$/.test(digitosCpf) || /^(\d)\1{10}$/.test(digitosCpf)) return false;
   const nums = digitosCpf.split("").map(Number);
   let soma = 0;
@@ -83,7 +83,7 @@ export function hojeSaoPaulo(agora = new Date()): string {
   return `${ano}-${mes}-${dia}`;
 }
 
-function dataCalendario(iso: string): boolean {
+export function dataCalendario(iso: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
   const [ano, mes, dia] = iso.split("-").map(Number);
   const data = new Date(Date.UTC(ano, mes - 1, dia));

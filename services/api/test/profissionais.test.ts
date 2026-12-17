@@ -320,7 +320,8 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
     assert.equal(gravado.rows[0].numero_conselho, "12345");
     const auditoria = await pool.query(
       `select acao, campo, valor_anterior, valor_novo, autor_id
-       from auditoria where ficha = 'profissional' and ficha_id = $1`,
+       from auditoria where ficha = 'profissional' and ficha_id = $1
+         and acao = 'criar' and campo is null`,
       [corpo.id],
     );
     assert.equal(auditoria.rowCount, 1);

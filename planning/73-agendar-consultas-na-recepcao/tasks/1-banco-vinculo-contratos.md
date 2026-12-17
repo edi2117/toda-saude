@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `services/api/db/008_agenda.sql`, `services/api/src/texto.ts`, `services/api/src/profissionais/unidade.ts`, `services/api/src/profissionais/criar.ts`, `services/api/src/profissionais/profissionais.service.ts`, `services/api/src/atendimento/horarios.ts`, `packages/contracts/src/agenda.ts`, `packages/contracts/src/profissional.ts`, `packages/contracts/src/index.ts`, `services/api/test/agenda.test.ts`, `services/api/test/profissionais.test.ts`
@@ -66,10 +66,10 @@ Acceptance criteria covered: 2 (só o vínculo), 5 (só o cálculo dos horários
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
-- [ ] Banco, processos e chaves de Redis criados por esta task apagados
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
+- [x] Banco, processos e chaves de Redis criados por esta task apagados
 
 ## Workflow
 
