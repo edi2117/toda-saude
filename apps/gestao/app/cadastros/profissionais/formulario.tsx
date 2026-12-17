@@ -1,7 +1,9 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { cloneElement, type ReactElement, useEffect, useRef, useState } from "react";
 import type { CboItem, CorpoProfissional } from "@todasaude/api-client";
+import { campoDaMensagem, irAoCampo } from "./campo-erro";
+import { enderecoViaCep } from "./cep";
 
 export const UFS = [
   "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT",
@@ -166,12 +168,44 @@ export function FormularioProfissional({
   const imagem = previa ?? foto.url;
   const idade = idadeDe(valor.nascimento);
 
+  const atual = useRef(valor);
+  atual.current = valor;
+
+  function publicar(proximo: CorpoProfissional) {
+    atual.current = proximo;
+    aoMudar(proximo);
+  }
+
   function texto(campo: keyof CorpoProfissional, recebido: string) {
-    aoMudar({ ...valor, [campo]: recebido });
+    publicar({ ...atual.current, [campo]: recebido });
   }
 
   function carga(recebido: string) {
-    aoMudar({ ...valor, cargaHoraria: /^\d+$/.test(recebido) ? Number(recebido) : recebido });
+    publicar({
+      ...atual.current,
+      cargaHoraria: /^\d+$/.test(recebido) ? Number(recebido) : recebido,
+    });
+  }
+
+  function aoCep(recebido: string) {
+    const digitos = recebido.replace(/\D/g, "");
+    texto("cep", recebido);
+    if (digitos.length !== 8) return;
+    void fetch(`https://viacep.com.br/ws/${digitos}/json/`)
+      .then((resposta) => (resposta.ok ? resposta.json() : null))
+      .then((json) => {
+        const endereco = enderecoViaCep(json);
+        if (!endereco) return;
+        publicar({
+          ...atual.current,
+          cep: digitos,
+          logradouro: endereco.logradouro,
+          bairro: endereco.bairro,
+          municipio: endereco.municipio,
+          uf: endereco.uf,
+        });
+      })
+      .catch(() => undefined);
   }
 
   return (
@@ -310,10 +344,10 @@ export function FormularioProfissional({
           ) : null}
         </div>
         <div className="perfil-pro-campos" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 16 }}>
-          <Campo rotulo="Nome" cheio>
+          <Campo rotulo="Nome" campo="nome" cheio>
             <input style={controle} value={valor.nome} onChange={(evento) => texto("nome", evento.target.value)} />
           </Campo>
-          <Campo rotulo="Data de nascimento">
+          <Campo rotulo="Data de nascimento" campo="nascimento">
             <input
               style={controle}
               type="date"
@@ -321,7 +355,7 @@ export function FormularioProfissional({
               onChange={(evento) => texto("nascimento", evento.target.value)}
             />
           </Campo>
-          <Campo rotulo="Idade">
+          <Campo rotulo="Idade" campo="idade">
             <input
               style={{ ...controle, background: "#f1f5f9" }}
               value={idade === null ? "" : `${idade} ${idade === 1 ? "ano" : "anos"}`}
@@ -329,15 +363,15 @@ export function FormularioProfissional({
               tabIndex={-1}
             />
           </Campo>
-          <Campo rotulo="Sexo">
+          <Campo rotulo="Sexo" campo="sexo">
             <Selecao valor={valor.sexo} aoMudar={(recebido) => texto("sexo", recebido)} opcoes={sexoOpcoes} />
           </Campo>
-          <Campo rotulo="Cor">
+          <Campo rotulo="Cor" campo="cor">
             <Selecao valor={valor.cor} aoMudar={(recebido) => texto("cor", recebido)} opcoes={corOpcoes} />
           </Campo>
         </div>
       </div>
-      <Campo rotulo="CBO" cheio>
+      <Campo rotulo="CBO clínico" campo="cbo" cheio>
         <select style={controle} value={valor.cbo} onChange={(evento) => texto("cbo", evento.target.value)}>
           <option value="">Selecione</option>
           {cbos.map((cbo) => (
@@ -347,50 +381,50 @@ export function FormularioProfissional({
           ))}
         </select>
       </Campo>
-      <Campo rotulo="Número do conselho">
+      <Campo rotulo="Número do conselho" campo="numeroConselho">
         <input
           style={controle}
           value={valor.numeroConselho}
           onChange={(evento) => texto("numeroConselho", evento.target.value)}
         />
       </Campo>
-      <Campo rotulo="UF do conselho">
+      <Campo rotulo="UF do conselho" campo="ufConselho">
         <Selecao valor={valor.ufConselho} aoMudar={(recebido) => texto("ufConselho", recebido)} opcoes={UFS.map((uf) => [uf, uf])} />
       </Campo>
-      <Campo rotulo="Unidade" cheio>
+      <Campo rotulo="Unidade" campo="unidade" cheio>
         <input style={controle} value={valor.unidade} onChange={(evento) => texto("unidade", evento.target.value)} />
       </Campo>
-      <Campo rotulo="Equipe">
+      <Campo rotulo="Equipe" campo="equipe">
         <input style={controle} value={valor.equipe} onChange={(evento) => texto("equipe", evento.target.value)} />
       </Campo>
-      <Campo rotulo="Microárea">
+      <Campo rotulo="Microárea" campo="microarea">
         <input style={controle} value={valor.microarea} onChange={(evento) => texto("microarea", evento.target.value)} />
       </Campo>
       <Titulo>Identificação</Titulo>
-      <Campo rotulo="CPF">
+      <Campo rotulo="CPF" campo="cpf">
         <input style={controle} value={valor.cpf} onChange={(evento) => texto("cpf", evento.target.value)} />
       </Campo>
-      <Campo rotulo="CNS">
+      <Campo rotulo="CNS" campo="cns">
         <input style={controle} value={valor.cns} onChange={(evento) => texto("cns", evento.target.value)} />
       </Campo>
-      <Campo rotulo="Etnia">
+      <Campo rotulo="Etnia" campo="etnia">
         <input style={controle} value={valor.etnia} onChange={(evento) => texto("etnia", evento.target.value)} />
       </Campo>
-      <Campo rotulo="Naturalidade">
+      <Campo rotulo="Naturalidade" campo="naturalidade">
         <input
           style={controle}
           value={valor.naturalidade}
           onChange={(evento) => texto("naturalidade", evento.target.value)}
         />
       </Campo>
-      <Campo rotulo="Nacionalidade">
+      <Campo rotulo="Nacionalidade" campo="nacionalidade">
         <input
           style={controle}
           value={valor.nacionalidade}
           onChange={(evento) => texto("nacionalidade", evento.target.value)}
         />
       </Campo>
-      <Campo rotulo="Escolaridade" cheio>
+      <Campo rotulo="Escolaridade" campo="escolaridade" cheio>
         <Selecao
           valor={valor.escolaridade}
           aoMudar={(recebido) => texto("escolaridade", recebido)}
@@ -398,56 +432,56 @@ export function FormularioProfissional({
         />
       </Campo>
       <Titulo>Contato e endereço</Titulo>
-      <Campo rotulo="E-mail" cheio>
+      <Campo rotulo="E-mail" campo="email" cheio>
         <input style={controle} value={valor.email} onChange={(evento) => texto("email", evento.target.value)} />
       </Campo>
-      <Campo rotulo="Telefone">
+      <Campo rotulo="Telefone" campo="telefone">
         <input style={controle} value={valor.telefone} onChange={(evento) => texto("telefone", evento.target.value)} />
       </Campo>
-      <Campo rotulo="CEP">
-        <input style={controle} value={valor.cep} onChange={(evento) => texto("cep", evento.target.value)} />
+      <Campo rotulo="CEP" campo="cep">
+        <input style={controle} value={valor.cep} inputMode="numeric" onChange={(evento) => aoCep(evento.target.value)} />
       </Campo>
-      <Campo rotulo="Logradouro" cheio>
+      <Campo rotulo="Logradouro" campo="logradouro" cheio>
         <input
           style={controle}
           value={valor.logradouro}
           onChange={(evento) => texto("logradouro", evento.target.value)}
         />
       </Campo>
-      <Campo rotulo="Número">
+      <Campo rotulo="Número" campo="numero">
         <input style={controle} value={valor.numero} onChange={(evento) => texto("numero", evento.target.value)} />
       </Campo>
-      <Campo rotulo="Complemento">
+      <Campo rotulo="Complemento" campo="complemento">
         <input
           style={controle}
           value={valor.complemento}
           onChange={(evento) => texto("complemento", evento.target.value)}
         />
       </Campo>
-      <Campo rotulo="Bairro">
+      <Campo rotulo="Bairro" campo="bairro">
         <input style={controle} value={valor.bairro} onChange={(evento) => texto("bairro", evento.target.value)} />
       </Campo>
-      <Campo rotulo="Município">
+      <Campo rotulo="Município" campo="municipio">
         <input style={controle} value={valor.municipio} onChange={(evento) => texto("municipio", evento.target.value)} />
       </Campo>
-      <Campo rotulo="UF">
+      <Campo rotulo="UF" campo="uf">
         <Selecao valor={valor.uf} aoMudar={(recebido) => texto("uf", recebido)} opcoes={UFS.map((uf) => [uf, uf])} />
       </Campo>
       <Titulo>Vínculo</Titulo>
-      <Campo rotulo="CNES">
+      <Campo rotulo="CNES" campo="cnes">
         <input style={controle} value={valor.cnes} onChange={(evento) => texto("cnes", evento.target.value)} />
       </Campo>
-      <Campo rotulo="CNPJ">
+      <Campo rotulo="CNPJ" campo="cnpj">
         <input style={controle} value={valor.cnpj} onChange={(evento) => texto("cnpj", evento.target.value)} />
       </Campo>
-      <Campo rotulo="Tipo de vínculo">
+      <Campo rotulo="Tipo de vínculo" campo="tipoVinculo">
         <Selecao
           valor={valor.tipoVinculo}
           aoMudar={(recebido) => texto("tipoVinculo", recebido)}
           opcoes={vinculoOpcoes}
         />
       </Campo>
-      <Campo rotulo="Carga horária semanal">
+      <Campo rotulo="Carga horária semanal" campo="cargaHoraria">
         <input
           style={controle}
           inputMode="numeric"
@@ -456,12 +490,34 @@ export function FormularioProfissional({
         />
       </Campo>
       {situacao !== undefined ? (
-        <Campo rotulo="Situação">
+        <Campo rotulo="Situação" campo="situacao">
           <input style={{ ...controle, background: "#f1f5f9" }} value={rotuloSituacao(situacao)} readOnly />
         </Campo>
       ) : null}
       {erro ? (
-        <p style={{ gridColumn: "1 / -1", margin: "14px 0 0", fontSize: 14, color: "#9f1239" }}>{erro}</p>
+        <p style={{ gridColumn: "1 / -1", margin: "14px 0 0" }}>
+          {campoDaMensagem(erro) ? (
+            <button
+              type="button"
+              onClick={() => irAoCampo(erro)}
+              style={{
+                padding: 0,
+                border: 0,
+                background: "none",
+                font: "inherit",
+                fontSize: 14,
+                color: "#9f1239",
+                textAlign: "left",
+                cursor: "pointer",
+                textDecoration: "underline",
+              }}
+            >
+              {erro}
+            </button>
+          ) : (
+            <span style={{ fontSize: 14, color: "#9f1239" }}>{erro}</span>
+          )}
+        </p>
       ) : null}
       <p style={{ gridColumn: "1 / -1", margin: "18px 0 0" }}>
         <button className="btn primary" type="submit">{textoSalvar}</button>
@@ -479,16 +535,18 @@ function iniciais(nome: string) {
 }
 
 function Selecao({
+  id,
   valor,
   aoMudar,
   opcoes,
 }: {
+  id?: string;
   valor: string;
   aoMudar: (valor: string) => void;
   opcoes: readonly (readonly [string, string])[];
 }) {
   return (
-    <select style={controle} value={valor} onChange={(evento) => aoMudar(evento.target.value)}>
+    <select id={id} style={controle} value={valor} onChange={(evento) => aoMudar(evento.target.value)}>
       <option value="">Selecione</option>
       {opcoes.map(([slug, rotulo]) => (
         <option key={slug} value={slug}>
@@ -517,11 +575,21 @@ function Titulo({ children }: { children: string }) {
   );
 }
 
-function Campo({ rotulo, cheio, children }: { rotulo: string; cheio?: boolean; children: ReactNode }) {
+function Campo({
+  rotulo,
+  campo,
+  cheio,
+  children,
+}: {
+  rotulo: string;
+  campo: string;
+  cheio?: boolean;
+  children: ReactElement<{ id?: string }>;
+}) {
   return (
-    <label style={{ display: "block", gridColumn: cheio ? "1 / -1" : undefined }}>
+    <label htmlFor={campo} style={{ display: "block", gridColumn: cheio ? "1 / -1" : undefined, scrollMarginTop: 24 }}>
       <span style={{ display: "block", fontSize: 16, fontWeight: 700, margin: "14px 0 6px" }}>{rotulo}</span>
-      {children}
+      {cloneElement(children, { id: campo })}
     </label>
   );
 }

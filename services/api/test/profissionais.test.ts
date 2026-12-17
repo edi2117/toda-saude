@@ -1108,7 +1108,6 @@ test("recusa cada mensagem da tabela de 400", async () => {
     { corpo: { ...fichaValida, nascimento: "2999-01-01" }, mensagem: "Data de nascimento inválida." },
     { corpo: { ...fichaValida, sexo: "outro" }, mensagem: "Sexo inválido." },
     { corpo: { ...fichaValida, cor: "verde" }, mensagem: "Cor inválida." },
-    { corpo: { ...fichaValida, cor: "indigena", etnia: "  " }, mensagem: "Preencha Etnia." },
     { corpo: { ...fichaValida, etnia: "Guarani" }, mensagem: "Etnia só vale para cor indígena." },
     { corpo: { ...fichaValida, escolaridade: "nenhuma" }, mensagem: "Escolaridade inválida." },
     { corpo: { ...fichaValida, telefone: "123" }, mensagem: "Telefone inválido." },
@@ -1116,16 +1115,11 @@ test("recusa cada mensagem da tabela de 400", async () => {
     { corpo: { ...fichaValida, uf: "XX" }, mensagem: "UF inválida." },
     { corpo: { ...fichaValida, cnes: "12" }, mensagem: "CNES inválido." },
     { corpo: { ...fichaValida, cnpj: "12" }, mensagem: "CNPJ inválido." },
-    { corpo: { ...fichaValida, cnes: "", cnpj: "" }, mensagem: "Preencha CNES ou CNPJ." },
+    { corpo: { ...fichaValida, tipoVinculo: "autonomo", cnpj: "" }, mensagem: "Preencha CNPJ." },
+    { corpo: { ...fichaValida, numeroConselho: "" }, mensagem: "Preencha Número do conselho." },
+    { corpo: { ...fichaValida, ufConselho: "" }, mensagem: "Preencha UF do conselho." },
     { corpo: { ...fichaValida, tipoVinculo: "pj" }, mensagem: "Tipo de vínculo inválido." },
-    { corpo: semChave(fichaValida, "cargaHoraria"), mensagem: "Carga horária inválida." },
     { corpo: { ...fichaValida, cargaHoraria: 67 }, mensagem: "Carga horária acima de 66 horas." },
-    { corpo: { ...fichaValida, naturalidade: "   " }, mensagem: "Preencha Naturalidade." },
-    { corpo: { ...fichaValida, nacionalidade: "   " }, mensagem: "Preencha Nacionalidade." },
-    { corpo: { ...fichaValida, logradouro: "   " }, mensagem: "Preencha Logradouro." },
-    { corpo: { ...fichaValida, numero: "   " }, mensagem: "Preencha Número." },
-    { corpo: { ...fichaValida, bairro: "   " }, mensagem: "Preencha Bairro." },
-    { corpo: { ...fichaValida, municipio: "   " }, mensagem: "Preencha Município." },
   ];
   try {
     for (const caso of casos) {
@@ -1330,6 +1324,42 @@ test("check do conselho aceita CRF e recusa sigla fora da lista", async () => {
   for (const linha of linhas) {
     const codigo = linha.slice(0, linha.indexOf(",")).trim();
     assert.notEqual(derivarCbo(codigo)?.conselho, "CRF", codigo);
+  }
+});
+
+test("conselho opcional: aceita dois números em branco e recusa número repetido", async () => {
+  const pool = criarPool(urlDoTeste());
+  await migrar(pool);
+  const cliente = await pool.connect();
+  async function inserir(sufixo: string, numero: string) {
+    const usuarioId = randomUUID();
+    await cliente.query(
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao)
+       values ($1, $2, $3, 'Conselho', 'profissional', 'ativo')`,
+      [usuarioId, `teste-007-${sufixo}`, `conselho007.${sufixo}@exemplo.com`],
+    );
+    await cliente.query(
+      `insert into profissional (
+         id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea
+       ) values ($1, $2, '225130', 'medicina', 'CRM', $3, 'RS', '', '', '')`,
+      [randomUUID(), usuarioId, numero],
+    );
+  }
+  try {
+    await cliente.query("begin");
+    await inserir("a", "");
+    await inserir("b", "");
+    await inserir("c", "99001");
+    await cliente.query("savepoint repetido");
+    await assert.rejects(() => inserir("d", "99001"));
+    await cliente.query("rollback to savepoint repetido");
+    await cliente.query("rollback");
+  } catch (erro) {
+    await cliente.query("rollback");
+    throw erro;
+  } finally {
+    cliente.release();
+    await pool.end();
   }
 });
 

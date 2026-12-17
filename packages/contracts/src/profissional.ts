@@ -102,6 +102,34 @@ const vazio = (maximo: number) =>
     z.string().trim().max(maximo),
   );
 
+const CBO_CLINICO_EXATO = new Set([
+  "223505",
+  "322205",
+  "322230",
+  "223605",
+  "223905",
+  "223810",
+  "251510",
+  "223710",
+]);
+
+const CBO_CLINICO_PREFIXO = ["2251", "2252", "2253", "2232"];
+
+function cboClinico(codigo: string): boolean {
+  return CBO_CLINICO_EXATO.has(codigo) || CBO_CLINICO_PREFIXO.some((prefixo) => codigo.startsWith(prefixo));
+}
+
+function escolhaOpcional(valores: readonly string[], mensagem: string) {
+  return z.preprocess(
+    (valor) => (valor === undefined || valor === null ? "" : valor),
+    z.string().superRefine((valor, ctx) => {
+      if (valor !== "" && !valores.includes(valor)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: mensagem });
+      }
+    }),
+  );
+}
+
 export const corpoProfissional = z
   .object({
     nome: texto("Nome", 200),
@@ -120,18 +148,16 @@ export const corpoProfissional = z
         invalid_type_error: "Preencha CBO.",
       })
       .regex(/^\d{6}$/, "CBO fora do catálogo."),
-    numeroConselho: texto("Número do conselho", 20),
-    ufConselho: z.enum(UFS, {
-      errorMap: (issue) =>
-        issue.code === "invalid_type"
-          ? { message: "Preencha UF do conselho." }
-          : { message: "UF do conselho inválida." },
-    }),
-    unidade: texto("Unidade", 120),
-    equipe: texto("Equipe", 120),
-    microarea: texto("Microárea", 120),
+    numeroConselho: vazio(20),
+    ufConselho: escolhaOpcional(UFS, "UF do conselho inválida."),
+    unidade: vazio(120),
+    equipe: vazio(120),
+    microarea: vazio(120),
     cpf: z.preprocess(soDigitos, z.string({ required_error: "CPF inválido.", invalid_type_error: "CPF inválido." })).refine(cpfValido, "CPF inválido."),
-    cns: digitos("CNS inválido.", /^\d{15}$/),
+    cns: opcionalDigitos("CNS inválido.").refine(
+      (valor) => valor === "" || /^\d{15}$/.test(valor),
+      "CNS inválido.",
+    ),
     nascimento: z
       .string({
         required_error: "Preencha Data de nascimento.",
@@ -143,13 +169,14 @@ export const corpoProfissional = z
         }
       }),
     sexo: z.enum(["feminino", "masculino"], { errorMap: () => ({ message: "Sexo inválido." }) }),
-    cor: z.enum(["branca", "preta", "parda", "amarela", "indigena"], {
-      errorMap: () => ({ message: "Cor inválida." }),
-    }),
+    cor: escolhaOpcional(
+      ["branca", "preta", "parda", "amarela", "indigena"] as const,
+      "Cor inválida.",
+    ),
     etnia: vazio(80),
-    naturalidade: texto("Naturalidade", 120),
-    nacionalidade: texto("Nacionalidade", 80),
-    escolaridade: z.enum(
+    naturalidade: vazio(120),
+    nacionalidade: vazio(80),
+    escolaridade: escolhaOpcional(
       [
         "fundamental_incompleto",
         "fundamental_completo",
@@ -160,48 +187,67 @@ export const corpoProfissional = z
         "especializacao",
         "mestrado",
         "doutorado",
-      ],
-      { errorMap: () => ({ message: "Escolaridade inválida." }) },
+      ] as const,
+      "Escolaridade inválida.",
     ),
     telefone: digitos("Telefone inválido.", /^\d{10,11}$/),
-    cep: digitos("CEP inválido.", /^\d{8}$/),
-    logradouro: texto("Logradouro", 200),
-    numero: texto("Número", 20),
+    cep: opcionalDigitos("CEP inválido.").refine(
+      (valor) => valor === "" || /^\d{8}$/.test(valor),
+      "CEP inválido.",
+    ),
+    logradouro: vazio(200),
+    numero: vazio(20),
     complemento: vazio(120),
-    bairro: texto("Bairro", 120),
-    municipio: texto("Município", 120),
-    uf: z.enum(UFS, { errorMap: () => ({ message: "UF inválida." }) }),
+    bairro: vazio(120),
+    municipio: vazio(120),
+    uf: escolhaOpcional(UFS, "UF inválida."),
     cnes: opcionalDigitos("CNES inválido."),
     cnpj: opcionalDigitos("CNPJ inválido."),
-    tipoVinculo: z.enum(["autonomo", "clt", "socio", "cooperado", "estatutario", "residente"], {
-      errorMap: () => ({ message: "Tipo de vínculo inválido." }),
-    }),
-    cargaHoraria: z
-      .number({
-        invalid_type_error: "Carga horária inválida.",
-        required_error: "Carga horária inválida.",
-      })
-      .int("Carga horária inválida.")
-      .min(0, "Carga horária inválida.")
-      .max(66, "Carga horária acima de 66 horas."),
+    tipoVinculo: escolhaOpcional(
+      ["autonomo", "clt", "socio", "cooperado", "estatutario", "residente"] as const,
+      "Tipo de vínculo inválido.",
+    ),
+    cargaHoraria: z.preprocess(
+      (valor) => (valor === "" || valor === undefined || valor === null ? null : valor),
+      z
+        .number({
+          invalid_type_error: "Carga horária inválida.",
+          required_error: "Carga horária inválida.",
+        })
+        .int("Carga horária inválida.")
+        .min(0, "Carga horária inválida.")
+        .max(66, "Carga horária acima de 66 horas.")
+        .nullable(),
+    ),
   })
   .superRefine((corpo, ctx) => {
-    if (corpo.cor === "indigena") {
-      if (corpo.etnia.trim() === "") {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["etnia"], message: "Preencha Etnia." });
-      }
-    } else if (corpo.etnia.trim() !== "") {
+    if (corpo.cor !== "indigena" && corpo.etnia.trim() !== "") {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["etnia"], message: "Etnia só vale para cor indígena." });
     }
-    if (corpo.cnes === "" && corpo.cnpj === "") {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cnes"], message: "Preencha CNES ou CNPJ." });
-    } else {
-      if (corpo.cnes !== "" && !/^\d{7}$/.test(corpo.cnes)) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cnes"], message: "CNES inválido." });
+    if (cboClinico(corpo.cbo)) {
+      if (corpo.numeroConselho.trim() === "") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["numeroConselho"],
+          message: "Preencha Número do conselho.",
+        });
       }
-      if (corpo.cnpj !== "" && !/^\d{14}$/.test(corpo.cnpj)) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cnpj"], message: "CNPJ inválido." });
+      if (corpo.ufConselho === "") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["ufConselho"],
+          message: "Preencha UF do conselho.",
+        });
       }
+    }
+    if (corpo.cnes !== "" && !/^\d{7}$/.test(corpo.cnes)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cnes"], message: "CNES inválido." });
+    }
+    if (corpo.cnpj !== "" && !/^\d{14}$/.test(corpo.cnpj)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cnpj"], message: "CNPJ inválido." });
+    }
+    if (corpo.tipoVinculo === "autonomo" && corpo.cnpj === "") {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cnpj"], message: "Preencha CNPJ." });
     }
   })
   .transform((corpo) => ({

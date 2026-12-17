@@ -37,7 +37,7 @@ export type Corpo = {
   cnes: string;
   cnpj: string;
   tipoVinculo: string;
-  cargaHoraria: number;
+  cargaHoraria: number | null;
 };
 
 function nuloSeVazio(valor: string): string | null {
@@ -151,18 +151,22 @@ export async function criarProfissional(
   if (repetido.rows[0]) {
     throw new ErroHttp(409, `E-mail já cadastrado como ${repetido.rows[0].tipo}.`);
   }
-  const conselhoRepetido = await deps.pool.query(
-    `select id from profissional
-     where conselho = $1 and uf_conselho = $2 and numero_conselho = $3`,
-    [derivado.conselho, corpo.ufConselho, corpo.numeroConselho],
-  );
-  if ((conselhoRepetido.rowCount ?? 0) > 0) {
-    throw new ErroHttp(409, "Número de conselho já cadastrado.");
+  if (corpo.numeroConselho !== "") {
+    const conselhoRepetido = await deps.pool.query(
+      `select id from profissional
+       where conselho = $1 and uf_conselho = $2 and numero_conselho = $3`,
+      [derivado.conselho, corpo.ufConselho, corpo.numeroConselho],
+    );
+    if ((conselhoRepetido.rowCount ?? 0) > 0) {
+      throw new ErroHttp(409, "Número de conselho já cadastrado.");
+    }
   }
   const cpfRepetido = await deps.pool.query("select id from profissional where cpf = $1", [corpo.cpf]);
   if ((cpfRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CPF já cadastrado.");
-  const cnsRepetido = await deps.pool.query("select id from profissional where cns = $1", [corpo.cns]);
-  if ((cnsRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CNS já cadastrado.");
+  if (corpo.cns !== "") {
+    const cnsRepetido = await deps.pool.query("select id from profissional where cns = $1", [corpo.cns]);
+    if ((cnsRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CNS já cadastrado.");
+  }
 
   const senha = senhaTemporaria();
   let loginId: string;
@@ -214,25 +218,25 @@ export async function criarProfissional(
         corpo.equipe,
         corpo.microarea,
         corpo.cpf,
-        corpo.cns,
+        nuloSeVazio(corpo.cns),
         corpo.nascimento,
         corpo.sexo,
-        corpo.cor,
+        nuloSeVazio(corpo.cor),
         corpo.etnia,
         corpo.naturalidade,
         corpo.nacionalidade,
-        corpo.escolaridade,
+        nuloSeVazio(corpo.escolaridade),
         corpo.telefone,
-        corpo.cep,
+        nuloSeVazio(corpo.cep),
         corpo.logradouro,
         corpo.numero,
         corpo.complemento,
         corpo.bairro,
         corpo.municipio,
-        corpo.uf,
+        nuloSeVazio(corpo.uf),
         nuloSeVazio(corpo.cnes),
         nuloSeVazio(corpo.cnpj),
-        corpo.tipoVinculo,
+        nuloSeVazio(corpo.tipoVinculo),
         corpo.cargaHoraria,
       ],
     );

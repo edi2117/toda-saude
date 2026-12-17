@@ -189,24 +189,28 @@ export async function atualizarProfissional(
     if (repetido.rows[0]) {
       throw new ErroHttp(409, `E-mail já cadastrado como ${repetido.rows[0].tipo}.`);
     }
-    const conselho = await cliente.query(
-      `select id from profissional
-       where conselho = $1 and uf_conselho = $2 and numero_conselho = $3 and id <> $4`,
-      [derivado.conselho, corpo.ufConselho, corpo.numeroConselho, pedido.id],
-    );
-    if ((conselho.rowCount ?? 0) > 0) {
-      throw new ErroHttp(409, "Número de conselho já cadastrado.");
+    if (corpo.numeroConselho !== "") {
+      const conselho = await cliente.query(
+        `select id from profissional
+         where conselho = $1 and uf_conselho = $2 and numero_conselho = $3 and id <> $4`,
+        [derivado.conselho, corpo.ufConselho, corpo.numeroConselho, pedido.id],
+      );
+      if ((conselho.rowCount ?? 0) > 0) {
+        throw new ErroHttp(409, "Número de conselho já cadastrado.");
+      }
     }
     const cpfRepetido = await cliente.query(
       "select id from profissional where cpf = $1 and id <> $2",
       [corpo.cpf, pedido.id],
     );
     if ((cpfRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CPF já cadastrado.");
-    const cnsRepetido = await cliente.query(
-      "select id from profissional where cns = $1 and id <> $2",
-      [corpo.cns, pedido.id],
-    );
-    if ((cnsRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CNS já cadastrado.");
+    if (corpo.cns !== "") {
+      const cnsRepetido = await cliente.query(
+        "select id from profissional where cns = $1 and id <> $2",
+        [corpo.cns, pedido.id],
+      );
+      if ((cnsRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CNS já cadastrado.");
+    }
 
     await cliente.query("update usuario set nome = $1, email = $2 where id = $3", [
       corpo.nome,
@@ -232,25 +236,25 @@ export async function atualizarProfissional(
         corpo.equipe,
         corpo.microarea,
         corpo.cpf,
-        corpo.cns,
+        corpo.cns === "" ? null : corpo.cns,
         corpo.nascimento,
         corpo.sexo,
-        corpo.cor,
+        corpo.cor === "" ? null : corpo.cor,
         corpo.etnia,
         corpo.naturalidade,
         corpo.nacionalidade,
-        corpo.escolaridade,
+        corpo.escolaridade === "" ? null : corpo.escolaridade,
         corpo.telefone,
-        corpo.cep,
+        corpo.cep === "" ? null : corpo.cep,
         corpo.logradouro,
         corpo.numero,
         corpo.complemento,
         corpo.bairro,
         corpo.municipio,
-        corpo.uf,
+        corpo.uf === "" ? null : corpo.uf,
         corpo.cnes === "" ? null : corpo.cnes,
         corpo.cnpj === "" ? null : corpo.cnpj,
-        corpo.tipoVinculo,
+        corpo.tipoVinculo === "" ? null : corpo.tipoVinculo,
         corpo.cargaHoraria,
         pedido.id,
       ],
@@ -381,23 +385,23 @@ function diferencas(linha: Linha, corpo: Corpo, derivado: { papel: string; conse
     ["microarea", linha.microarea, corpo.microarea],
     ["nascimento", linha.nascimento, corpo.nascimento],
     ["sexo", linha.sexo, corpo.sexo],
-    ["cor", linha.cor, corpo.cor],
+    ["cor", linha.cor, corpo.cor === "" ? null : corpo.cor],
     ["etnia", linha.etnia, corpo.etnia],
     ["naturalidade", linha.naturalidade, corpo.naturalidade],
     ["nacionalidade", linha.nacionalidade, corpo.nacionalidade],
-    ["escolaridade", linha.escolaridade, corpo.escolaridade],
+    ["escolaridade", linha.escolaridade, corpo.escolaridade === "" ? null : corpo.escolaridade],
     ["telefone", linha.telefone, corpo.telefone],
-    ["cep", linha.cep, corpo.cep],
+    ["cep", linha.cep, corpo.cep === "" ? null : corpo.cep],
     ["logradouro", linha.logradouro, corpo.logradouro],
     ["numero", linha.numero, corpo.numero],
     ["complemento", linha.complemento, corpo.complemento],
     ["bairro", linha.bairro, corpo.bairro],
     ["municipio", linha.municipio, corpo.municipio],
-    ["uf", linha.uf, corpo.uf],
+    ["uf", linha.uf, corpo.uf === "" ? null : corpo.uf],
     ["cnes", linha.cnes, corpo.cnes === "" ? null : corpo.cnes],
     ["cnpj", linha.cnpj, corpo.cnpj === "" ? null : corpo.cnpj],
-    ["tipoVinculo", linha.tipo_vinculo, corpo.tipoVinculo],
-    ["cargaHoraria", cargaAnterior, String(corpo.cargaHoraria)],
+    ["tipoVinculo", linha.tipo_vinculo, corpo.tipoVinculo === "" ? null : corpo.tipoVinculo],
+    ["cargaHoraria", cargaAnterior, corpo.cargaHoraria === null ? null : String(corpo.cargaHoraria)],
   ];
   return pares.flatMap(([campo, anterior, novo]) => (anterior === novo ? [] : [{ campo, anterior, novo }]));
 }
