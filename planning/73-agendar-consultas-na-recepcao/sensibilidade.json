@@ -1,0 +1,167 @@
+{
+  "rodadas": [
+    {
+      "data": "2026-12-17T16:03:09.007Z",
+      "sha256": "f9b0f4662bdc85f262597f45493659610d59306f2881946739b4a7c50eed75f4",
+      "autor": {
+        "dado": "sim",
+        "deploy": "nao",
+        "migration": "sim"
+      },
+      "cliente": null,
+      "politica": {
+        "preset": "gm-github@1",
+        "pack": null,
+        "categorias": [
+          "dado",
+          "deploy",
+          "migration"
+        ]
+      },
+      "categorias": {
+        "dado": {
+          "motivos": [
+            "autor",
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        },
+        "deploy": {
+          "motivos": [
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        },
+        "migration": {
+          "motivos": [
+            "autor",
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        }
+      }
+    },
+    {
+      "data": "2026-12-17T16:09:10.717Z",
+      "sha256": "ee9a2bbf138e2e5e81ced48ac11f7e751370dc2c3143256e5e80c8e122875027",
+      "autor": {
+        "dado": "sim",
+        "deploy": "nao",
+        "migration": "sim"
+      },
+      "cliente": null,
+      "politica": {
+        "preset": "gm-github@1",
+        "pack": null,
+        "categorias": [
+          "dado",
+          "deploy",
+          "migration"
+        ]
+      },
+      "categorias": {
+        "dado": {
+          "motivos": [
+            "autor",
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        },
+        "deploy": {
+          "motivos": [
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        },
+        "migration": {
+          "motivos": [
+            "autor",
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        }
+      }
+    },
+    {
+      "data": "2026-12-17T16:12:25.196Z",
+      "sha256": "8fa7b39b0c5c54d4a8827cea06baca817c31a0ad790791b16fda4cf46747c7dc",
+      "autor": {
+        "dado": "sim",
+        "deploy": "nao",
+        "migration": "sim"
+      },
+      "cliente": null,
+      "politica": {
+        "preset": "gm-github@1",
+        "pack": null,
+        "categorias": [
+          "dado",
+          "deploy",
+          "migration"
+        ]
+      },
+      "categorias": {
+        "dado": {
+          "motivos": [
+            "autor",
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        },
+        "deploy": {
+          "motivos": [
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        },
+        "migration": {
+          "motivos": [
+            "autor",
+            "jev-indisponivel"
+          ],
+          "jev": {
+            "estado": "indisponivel",
+            "motivo": "envio de spec ao Jev não autorizado nesta máquina"
+          }
+        }
+      }
+    }
+  ],
+  "uniao": {
+    "dado": [
+      "autor",
+      "jev-indisponivel"
+    ],
+    "deploy": [
+      "jev-indisponivel"
+    ],
+    "migration": [
+      "autor",
+      "jev-indisponivel"
+    ]
+  }
+}
