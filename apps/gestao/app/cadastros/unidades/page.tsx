@@ -7,8 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardFooter } from "@/components/ui/card";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { esquecerToken } from "./sessao";
-import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "./acesso";
+import { esquecerToken } from "../profissionais/sessao";
+import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "../profissionais/acesso";
 
 const COLUNAS = ["Nome", "Endereço", "Telefone", "E-mail", "Horário", "Responsável", "Foto", "Ação"] as const;
 const TAMANHO_PAGINA = 20;

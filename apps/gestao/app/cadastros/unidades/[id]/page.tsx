@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { atualizarUnidade, obterUnidade, type Unidade } from "@todasaude/api-client";
 import { mostrarAviso } from "../../../aviso";
 import { esquecerToken } from "../../profissionais/sessao";
