@@ -1,108 +1,276 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { esquecerToken, guardarToken, sair, urlDaApi, urlDaAutenticacao } from "../sessao";
 
-const CHAVE = "todasaude.atendimento.token";
+const SEM_RESPOSTA = "A API ainda não respondeu.";
+const SENHA_DEFINIDA = "Senha definida. Entre com a senha nova.";
+
+type PrimeiroAcesso = { token: string; login: string; senhaTemporaria: string };
+type Retorno = { status: number; corpo: Record<string, unknown> };
 
 export default function Entrar() {
+  const router = useRouter();
   const [login, setLogin] = useState("");
-  const [senha, setSenha] = useState("");
-  const [texto, setTexto] = useState("");
-  const [enviando, setEnviando] = useState(false);
+  const [aviso, setAviso] = useState("");
+  const [primeiroAcesso, setPrimeiroAcesso] = useState<PrimeiroAcesso | null>(null);
 
-  async function aoEnviar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    setEnviando(true);
-    const token = await abrirSessao(login, senha);
-    if (!token) {
-      setEnviando(false);
-      setTexto("Login ou senha não conferem.");
-      return;
-    }
-    sessionStorage.setItem(CHAVE, token);
-    const frase = await fraseDeEu(token);
-    setEnviando(false);
-    setTexto(frase);
+  function irParaAgenda(token: string) {
+    guardarToken(token);
+    router.replace("/agenda");
   }
 
   return (
-    <main>
-      <h1>Entrar</h1>
-      <form onSubmit={aoEnviar}>
-        <label htmlFor="login">Login</label>
-        <input id="login" value={login} onChange={(evento) => setLogin(evento.target.value)} />
-        <label htmlFor="senha">Senha</label>
-        <input
-          id="senha"
-          type="password"
-          value={senha}
-          onChange={(evento) => setSenha(evento.target.value)}
+    <main className="estreito">
+      {primeiroAcesso ? (
+        <FormularioSenha
+          acesso={primeiroAcesso}
+          aoAtivar={irParaAgenda}
+          aoVoltar={() => {
+            setAviso(SENHA_DEFINIDA);
+            setPrimeiroAcesso(null);
+          }}
         />
-        <button type="submit" disabled={enviando}>
-          Entrar
-        </button>
-      </form>
-      {texto ? <p>{texto}</p> : null}
+      ) : (
+        <FormularioLogin
+          login={login}
+          setLogin={setLogin}
+          aviso={aviso}
+          aoTentar={() => setAviso("")}
+          aoAtivar={irParaAgenda}
+          aoPedirSenha={setPrimeiroAcesso}
+        />
+      )}
     </main>
   );
 }
 
-function urlDaAutenticacao() {
-  return process.env.NEXT_PUBLIC_AUTENTICACAO_URL ?? "http://localhost:4020";
+function FormularioLogin({
+  login,
+  setLogin,
+  aviso,
+  aoTentar,
+  aoAtivar,
+  aoPedirSenha,
+}: {
+  login: string;
+  setLogin: (login: string) => void;
+  aviso: string;
+  aoTentar: () => void;
+  aoAtivar: (token: string) => void;
+  aoPedirSenha: (acesso: PrimeiroAcesso) => void;
+}) {
+  const [senha, setSenha] = useState("");
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
+
+  async function aoEnviar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    aoTentar();
+    setErro("");
+    setEnviando(true);
+    const falha = await entrar();
+    if (falha) {
+      setErro(falha);
+      setEnviando(false);
+    }
+  }
+
+  async function entrar(): Promise<string | null> {
+    const token = await abrirSessao(login, senha);
+    if (!token) return "Login ou senha não conferem.";
+    esquecerToken();
+    const eu = await lerEu(token);
+    if (eu.status !== 200) return mensagemDe(eu) ?? SEM_RESPOSTA;
+    if (eu.corpo.tipo !== "profissional") {
+      await sair(token);
+      return "Esta estação é só para a equipe da unidade.";
+    }
+    if (eu.corpo.situacao === "ativo") {
+      aoAtivar(token);
+      return null;
+    }
+    if (eu.corpo.situacao === "convite_pendente") {
+      aoPedirSenha({ token, login, senhaTemporaria: senha });
+      return null;
+    }
+    await sair(token);
+    return "Esta conta está inativa.";
+  }
+
+  return (
+    <>
+      <h1>Entrar</h1>
+      <form className="formulario" onSubmit={aoEnviar}>
+        <div className="campo">
+          <label htmlFor="login">Login</label>
+          <input
+            id="login"
+            autoComplete="username"
+            autoCapitalize="none"
+            value={login}
+            onChange={(evento) => setLogin(evento.target.value)}
+          />
+        </div>
+        <div className="campo">
+          <label htmlFor="senha">Senha</label>
+          <input
+            id="senha"
+            type="password"
+            autoComplete="current-password"
+            autoFocus={aviso !== ""}
+            value={senha}
+            onChange={(evento) => setSenha(evento.target.value)}
+          />
+        </div>
+        <button className="btn primario" type="submit" disabled={enviando}>
+          Entrar
+        </button>
+      </form>
+      {aviso ? (
+        <p className="situacao" role="status">
+          {aviso}
+        </p>
+      ) : null}
+      {erro ? (
+        <p className="erro" role="alert">
+          {erro}
+        </p>
+      ) : null}
+    </>
+  );
 }
 
-function urlDaApi() {
-  return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4010";
-}
+function FormularioSenha({
+  acesso,
+  aoAtivar,
+  aoVoltar,
+}: {
+  acesso: PrimeiroAcesso;
+  aoAtivar: (token: string) => void;
+  aoVoltar: () => void;
+}) {
+  const [senhaNova, setSenhaNova] = useState("");
+  const [repeticao, setRepeticao] = useState("");
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
 
-async function abrirSessao(login: string, senha: string) {
-  let resposta: Response;
-  try {
-    resposta = await fetch(`${urlDaAutenticacao()}/v1/sessoes`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ login, senha }),
+  async function aoEnviar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setErro("");
+    if (senhaNova !== repeticao) {
+      setErro("As senhas não são iguais.");
+      return;
+    }
+    setEnviando(true);
+    const falha = await definir();
+    if (falha) {
+      setErro(falha);
+      setEnviando(false);
+    }
+  }
+
+  async function definir(): Promise<string | null> {
+    const troca = await pedir(`${urlDaAutenticacao()}/v1/senha`, {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${acesso.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ senhaAtual: acesso.senhaTemporaria, senhaNova }),
     });
-  } catch {
+    const trocou = troca.status === 200;
+    const falha = mensagemDe(troca) ?? "Não foi possível confirmar a troca da senha. Tente novamente.";
+    if (!trocou && !trocaIncerta(troca.status)) return falha;
+
+    const token = await abrirSessao(acesso.login, senhaNova);
+    if (!token) {
+      if (!trocou) return falha;
+      aoVoltar();
+      return null;
+    }
+    const eu = await lerEu(token);
+    if (eu.status === 200 && eu.corpo.situacao === "ativo") {
+      aoAtivar(token);
+    } else {
+      aoVoltar();
+    }
     return null;
   }
-  if (!resposta.ok) return null;
-  const json = (await resposta.json()) as { token?: unknown };
-  return typeof json.token === "string" ? json.token : null;
+
+  return (
+    <>
+      <h1>Defina a sua senha</h1>
+      <form className="formulario" onSubmit={aoEnviar}>
+        <div className="campo">
+          <label htmlFor="senha-nova">Senha nova</label>
+          <input
+            id="senha-nova"
+            type="password"
+            autoComplete="new-password"
+            aria-describedby="dica-senha"
+            autoFocus
+            value={senhaNova}
+            onChange={(evento) => setSenhaNova(evento.target.value)}
+          />
+          <p className="dica" id="dica-senha">
+            De 8 a 128 caracteres, diferente da senha temporária.
+          </p>
+        </div>
+        <div className="campo">
+          <label htmlFor="repeticao">Repita a senha nova</label>
+          <input
+            id="repeticao"
+            type="password"
+            autoComplete="new-password"
+            value={repeticao}
+            onChange={(evento) => setRepeticao(evento.target.value)}
+          />
+        </div>
+        <button className="btn primario" type="submit" disabled={enviando}>
+          Salvar senha
+        </button>
+      </form>
+      {erro ? (
+        <p className="erro" role="alert">
+          {erro}
+        </p>
+      ) : null}
+    </>
+  );
 }
 
-async function fraseDeEu(token: string) {
-  let resposta: Response;
+// A senha é gravada antes de as sessões encerrarem: estas respostas não dizem se ela mudou.
+function trocaIncerta(status: number) {
+  return status === 0 || status === 401 || status === 409 || status >= 500;
+}
+
+async function abrirSessao(login: string, senha: string): Promise<string | null> {
+  const { status, corpo } = await pedir(`${urlDaAutenticacao()}/v1/sessoes`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ login, senha }),
+  });
+  const aceita = status >= 200 && status < 300;
+  return aceita && typeof corpo.token === "string" ? corpo.token : null;
+}
+
+function lerEu(token: string) {
+  return pedir(`${urlDaApi()}/eu`, { headers: { authorization: `Bearer ${token}` } });
+}
+
+async function pedir(url: string, init: RequestInit): Promise<Retorno> {
   try {
-    resposta = await fetch(`${urlDaApi()}/eu`, {
-      headers: { authorization: `Bearer ${token}` },
-    });
+    const resposta = await fetch(url, init);
+    const json: unknown = await resposta.json().catch(() => null);
+    const corpo = json && typeof json === "object" ? (json as Record<string, unknown>) : {};
+    return { status: resposta.status, corpo };
   } catch {
-    return "A API ainda não respondeu.";
+    return { status: 0, corpo: {} };
   }
-  const texto = await resposta.text();
-  let json: unknown = null;
-  try {
-    json = texto ? JSON.parse(texto) : null;
-  } catch {
-    return "A API ainda não respondeu.";
-  }
-  if (!resposta.ok) {
-    if (
-      json &&
-      typeof json === "object" &&
-      "mensagem" in json &&
-      typeof json.mensagem === "string"
-    ) {
-      return json.mensagem;
-    }
-    return "A API ainda não respondeu.";
-  }
-  const situacao =
-    json && typeof json === "object" && "situacao" in json && typeof json.situacao === "string"
-      ? json.situacao
-      : "";
-  if (situacao === "ativo") return "Senha definida.";
-  if (situacao === "convite_pendente") return "A troca de senha não foi concluída.";
-  return "Sessão inválida.";
+}
+
+function mensagemDe({ corpo }: Retorno): string | null {
+  return typeof corpo.mensagem === "string" ? corpo.mensagem : null;
 }

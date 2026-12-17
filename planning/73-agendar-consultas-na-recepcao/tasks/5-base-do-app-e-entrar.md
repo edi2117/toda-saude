@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 2
 Toca: `apps/atendimento/package.json`, `apps/atendimento/next.config.ts`, `apps/atendimento/tsconfig.json`, `pnpm-lock.yaml`, `apps/atendimento/app/layout.tsx`, `apps/atendimento/app/page.tsx`, `apps/atendimento/app/entrar/page.tsx`, `apps/atendimento/app/globals.css`, `apps/atendimento/app/sessao.ts`
@@ -53,10 +53,10 @@ Acceptance criteria covered: 10 (tela).
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
-- [ ] Banco, processos e chaves de Redis criados por esta task apagados
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
+- [x] Banco, processos e chaves de Redis criados por esta task apagados
 
 ## Workflow
 
