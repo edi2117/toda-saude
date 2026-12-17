@@ -59,9 +59,11 @@ export function fichaDeCorpo(
   derivado: { papel: string; conselho: string },
   email: string,
   situacao: string,
+  temFoto = false,
 ) {
   return {
     id,
+    temFoto,
     nome: corpo.nome,
     email,
     cbo: corpo.cbo,

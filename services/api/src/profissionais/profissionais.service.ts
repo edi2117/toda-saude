@@ -19,6 +19,7 @@ export type Resumo = {
   equipe: string;
   microarea: string;
   situacao: string;
+  temFoto: boolean;
 };
 
 export type Ficha = Resumo & {
@@ -81,13 +82,15 @@ type Linha = {
   cnpj: string | null;
   tipo_vinculo: string | null;
   carga_horaria: number | null;
+  tem_foto?: boolean;
 };
 
 type Mudanca = { campo: string; anterior: string | null; novo: string | null };
 
 const RESUMO = `
   select p.id, u.nome, u.email, p.cbo, p.papel, p.conselho, p.numero_conselho,
-         p.uf_conselho, p.unidade, p.equipe, p.microarea, u.situacao
+         p.uf_conselho, p.unidade, p.equipe, p.microarea, u.situacao,
+         p.foto_chave is not null as tem_foto
   from profissional p
   join usuario u on u.id = p.usuario_id
 `;
@@ -99,7 +102,8 @@ const FICHA = `
          p.cpf, p.cns, to_char(p.nascimento, 'YYYY-MM-DD') as nascimento,
          p.sexo, p.cor, p.etnia, p.naturalidade, p.nacionalidade, p.escolaridade,
          p.telefone, p.cep, p.logradouro, p.numero, p.complemento, p.bairro, p.municipio, p.uf,
-         p.cnes, p.cnpj, p.tipo_vinculo, p.carga_horaria
+         p.cnes, p.cnpj, p.tipo_vinculo, p.carga_horaria,
+         p.foto_chave is not null as tem_foto
   from profissional p
   join usuario u on u.id = p.usuario_id
 `;
@@ -267,7 +271,7 @@ export async function atualizarProfissional(
 
     await cliente.query("commit");
     mudancas = diferencas(linha, corpo, derivado, email);
-    ficha = fichaDeCorpo(linha.id, corpo, derivado, email, linha.situacao);
+    ficha = fichaDeCorpo(linha.id, corpo, derivado, email, linha.situacao, linha.tem_foto === true);
   } catch (erro) {
     try {
       await cliente.query("rollback");
@@ -331,6 +335,7 @@ function resumoDe(linha: Linha): Resumo {
     equipe: linha.equipe,
     microarea: linha.microarea,
     situacao: linha.situacao,
+    temFoto: linha.tem_foto === true,
   };
 }
 
@@ -404,7 +409,7 @@ function mensagemDaRestricao(nome: string | undefined): string | undefined {
   return undefined;
 }
 
-async function gravarAuditoria(
+export async function gravarAuditoria(
   pool: Pool,
   autorId: string,
   fichaId: string,

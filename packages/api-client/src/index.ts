@@ -7,12 +7,15 @@ export function urlDaApi(base: string, caminho: string) {
 
 export {
   atualizarProfissional,
+  baixarFotoProfissional,
   criarProfissional,
   emitirSenhaTemporaria,
+  enviarFotoProfissional,
   listarCbos,
   listarProfissionais,
   obterCbo,
   obterProfissional,
+  removerFotoProfissional,
 } from "./profissionais";
 export type {
   CboDerivado,

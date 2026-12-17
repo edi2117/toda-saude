@@ -8,6 +8,7 @@ import { ARQUIVOS_UNIDADE } from "./unidades/unidade.arquivos.ts";
 import { UnidadeController } from "./unidades/unidade.controller.ts";
 import { EuController } from "./eu.controller.ts";
 import { HealthController } from "./health.controller.ts";
+import { ARQUIVOS_PROFISSIONAL, type PortasArquivo as PortasArquivoProfissional } from "./profissionais/arquivos.ts";
 import { CbosController } from "./profissionais/cbos.controller.ts";
 import { ProfissionaisController } from "./profissionais/profissionais.controller.ts";
 import { SessaoController } from "./sessao/sessao.controller.ts";
@@ -19,6 +20,7 @@ export class AppModule {
     portas: PortasAutenticacao;
     arquivos: PortasArquivo;
     arquivosUnidade: PortasArquivo;
+    arquivosProfissional: PortasArquivoProfissional;
   }): DynamicModule {
     return {
       module: AppModule,
@@ -37,6 +39,7 @@ export class AppModule {
         { provide: PORTAS, useValue: opcoes.portas },
         { provide: ARQUIVOS_CAMPANHA, useValue: opcoes.arquivos },
         { provide: ARQUIVOS_UNIDADE, useValue: opcoes.arquivosUnidade },
+        { provide: ARQUIVOS_PROFISSIONAL, useValue: opcoes.arquivosProfissional },
       ],
     };
   }
