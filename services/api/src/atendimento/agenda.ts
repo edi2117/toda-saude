@@ -4,7 +4,7 @@ import { ErroHttp } from "../auth/erro.ts";
 import type { Dependencias } from "../auth/guard.ts";
 import { type Ator, exigirEquipe } from "./equipe.ts";
 import { type EsquemasAgenda, lerCorpo } from "./esquemas.ts";
-import { type Intervalo, motivoDeRecusa } from "./horarios.ts";
+import { type Intervalo, livres, motivoDeRecusa } from "./horarios.ts";
 
 export type ProfissionalAgenda = {
   id: string;
@@ -26,6 +26,15 @@ export type Agendamento = {
 };
 
 export type Configuracao = { intervalos: Intervalo[]; bloqueios: Bloqueio[] };
+
+export type Agenda = {
+  agora: string;
+  profissional: ProfissionalAgenda;
+  intervalos: Intervalo[];
+  bloqueios: Bloqueio[];
+  agendamentos: Agendamento[];
+  livres: string[];
+};
 
 export type Cliente = Pick<PoolClient, "query">;
 
@@ -187,6 +196,64 @@ export async function listarProfissionaisDaUnidade(
   return linhas.rows;
 }
 
+export async function obterAgenda(
+  pedido: { autorizacao?: string; id: string; de: unknown; ate: unknown },
+  deps: Dependencias,
+): Promise<Agenda> {
+  const ator = await exigirEquipe(pedido.autorizacao, deps);
+  const { de, ate } = lerPeriodo(pedido.de, pedido.ate);
+  const profissional = await exigirVisivel(deps.pool, ator, pedido.id);
+
+  const agora = await lerAgora(deps.pool);
+  const intervalos = await lerIntervalos(deps.pool, profissional.id);
+  const periodo = [profissional.id, de, ate, ator.unidadeId];
+  const agendamentos = await deps.pool.query<Agendamento>(
+    `${SELECT_AGENDAMENTO}
+     where a.profissional_id = $1 and a.situacao = 'agendado'
+       and a.inicio >= $2 and a.inicio < $3 and a.unidade_id = $4
+     order by a.inicio`,
+    periodo,
+  );
+  const bloqueios = await deps.pool.query<Bloqueio>(
+    `select b.id, ${momentoSql("b.inicio")} as inicio, ${momentoSql("b.fim")} as fim, b.motivo
+     from agenda_bloqueio b
+     where b.profissional_id = $1 and b.inicio < $3 and b.fim > $2
+     union all
+     select null, ${momentoSql("a.inicio")}, ${momentoSql("a.inicio + interval '30 minutes'")},
+            'Consulta em outra unidade'
+     from agendamento a
+     where a.profissional_id = $1 and a.situacao = 'agendado'
+       and a.inicio >= $2 and a.inicio < $3 and a.unidade_id <> $4
+     order by inicio, id`,
+    periodo,
+  );
+  await auditar(deps.pool, {
+    autorId: ator.usuarioId,
+    ficha: "agenda",
+    fichaId: profissional.id,
+    acao: "ler",
+    campo: "periodo",
+    novo: `${de}/${ate}`,
+  });
+  return {
+    agora,
+    profissional,
+    intervalos,
+    bloqueios: bloqueios.rows,
+    agendamentos: agendamentos.rows,
+    livres: profissional.agendavel
+      ? livres({
+          intervalos,
+          bloqueios: bloqueios.rows,
+          ocupados: agendamentos.rows.map(({ inicio }) => inicio),
+          de,
+          ate,
+          agora,
+        })
+      : [],
+  };
+}
+
 export async function obterExpediente(
   autorizacao: string | undefined,
   id: string,
@@ -322,7 +389,28 @@ export async function removerBloqueio(
   });
 }
 
-async function lerConfiguracao(cliente: Cliente, profissionalId: string): Promise<Configuracao> {
+const DIA = 86_400_000;
+
+function lerPeriodo(de: unknown, ate: unknown): { de: string; ate: string } {
+  if (ehData(de) && ehData(ate)) {
+    const dias = (Date.parse(ate) - Date.parse(de)) / DIA;
+    if (dias > 0 && dias <= 31) return { de, ate };
+  }
+  throw new ErroHttp(400, "Período inválido.");
+}
+
+function ehData(valor: unknown): valor is string {
+  // o PostgreSQL não tem ano 0000
+  if (typeof valor !== "string" || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+  const data = new Date(valor);
+  // 30 de fevereiro vira março em vez de falhar
+  return !Number.isNaN(data.getTime()) && data.toISOString().slice(0, 10) === valor;
+}
+
+export async function lerConfiguracao(
+  cliente: Cliente,
+  profissionalId: string,
+): Promise<Configuracao> {
   const intervalos = await lerIntervalos(cliente, profissionalId);
   const bloqueios = await cliente.query<Bloqueio>(
     `select b.id, ${momentoSql("b.inicio")} as inicio, ${momentoSql("b.fim")} as fim, b.motivo

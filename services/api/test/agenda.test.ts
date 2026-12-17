@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import type { Pool } from "pg";
 import {
   corpoAgendamento,
@@ -16,11 +17,17 @@ import {
 import {
   criarBloqueio,
   listarProfissionaisDaUnidade,
+  obterAgenda,
   obterExpediente,
   removerBloqueio,
   salvarExpediente,
   travarAgenda,
 } from "../src/atendimento/agenda.ts";
+import {
+  cancelarConsulta,
+  marcarConsulta,
+  reagendarConsulta,
+} from "../src/atendimento/agendamentos.ts";
 import { exigirEquipe } from "../src/atendimento/equipe.ts";
 import { carregarEsquemasAgenda } from "../src/atendimento/esquemas.ts";
 import { horariosDoExpediente, livres, motivoDeRecusa } from "../src/atendimento/horarios.ts";
@@ -711,6 +718,7 @@ const NAO_ENCONTRADO = {
   profissional: "Profissional não encontrado.",
   paciente: "Paciente não encontrado.",
   bloqueio: "Bloqueio não encontrado.",
+  consulta: "Consulta não encontrada.",
 };
 
 // Corpo inválido de propósito: a recusa de acesso tem que vir antes da validação.
@@ -759,6 +767,33 @@ const OPERACOES: { nome: string; recurso?: keyof typeof NAO_ENCONTRADO; chamar: 
     recurso: "bloqueio",
     chamar: (autorizacao, id) => removerBloqueio(autorizacao, id, deps()),
   },
+  {
+    nome: "GET profissionais/:id/agenda",
+    recurso: "profissional",
+    chamar: (autorizacao, id) =>
+      obterAgenda({ autorizacao, id, de: "2090-01-02", ate: "2090-01-09" }, deps()),
+  },
+  {
+    nome: "POST agendamentos",
+    chamar: (autorizacao) =>
+      marcarConsulta({ autorizacao, corpo: undefined }, deps(), corpoAgendamento),
+  },
+  {
+    nome: "POST agendamentos/:id/cancelar",
+    recurso: "consulta",
+    chamar: (autorizacao, id) =>
+      cancelarConsulta({ autorizacao, id, corpo: { motivo: "Desistiu" } }, deps(), corpoCancelamento),
+  },
+  {
+    nome: "POST agendamentos/:id/reagendar",
+    recurso: "consulta",
+    chamar: (autorizacao, id) =>
+      reagendarConsulta(
+        { autorizacao, id, corpo: { inicio: "2090-01-02T08:00" } },
+        deps(),
+        corpoReagendamento,
+      ),
+  },
 ];
 
 test("toda operação recusa quem não é da equipe ativa de uma unidade", async () => {
@@ -792,6 +827,7 @@ test("toda operação recusa quem não é da equipe ativa de uma unidade", async
       "Sua ficha não está ligada a uma unidade cadastrada. Peça à gestão para corrigir a unidade e salvar.",
     ],
   ];
+  assert.equal(OPERACOES.length, 12);
   for (const { nome, chamar } of OPERACOES) {
     for (const [autorizacao, status, mensagem] of recusas) {
       await test(`${nome}: ${mensagem}`, () =>
@@ -808,10 +844,17 @@ test("id de outra unidade, inexistente ou que não é uuid responde o mesmo 404"
     inicio: `${dia}T08:00`,
     fim: `${dia}T09:00`,
   });
+  const pacienteAlheio = await criarPaciente(outra.unidade);
   const alheios = {
     profissional: outra.ana.id,
-    paciente: (await criarPaciente(outra.unidade)).id,
+    paciente: pacienteAlheio.id,
     bloqueio: String(bloqueio.id),
+    consulta: await inserirConsulta({
+      profissional: outra.ana,
+      pacienteId: pacienteAlheio.id,
+      unidade: outra.unidade,
+      inicio: `${dia}T10:00`,
+    }),
   };
   for (const { recurso, chamar } of OPERACOES) {
     if (!recurso) continue;
@@ -1251,6 +1294,499 @@ test("expediente e bloqueio esperam a trava e enxergam a consulta marcada antes 
     await outraGravacao.query("rollback");
     outraGravacao.release();
   }
+});
+
+const TODO_DIA = [0, 1, 2, 3, 4, 5, 6].map((diaSemana) => ({
+  diaSemana,
+  inicio: "08:00",
+  fim: "10:00",
+}));
+const OCUPADO = "Horário já ocupado. Escolha outro.";
+const PACIENTE_OCUPADO = "O paciente já tem consulta neste horário.";
+const AGENDA_MUDOU = "A agenda mudou. Atualize e tente de novo.";
+const NAO_ATENDE = "Este profissional não atende mais nesta unidade.";
+
+async function criarEquipeComExpediente() {
+  const equipe = await criarEquipe();
+  await gravarExpediente(equipe.ana, equipe.ana.id, TODO_DIA);
+  return { ...equipe, paciente: await criarPaciente(equipe.unidade) };
+}
+
+function lerAgenda(autor: Membro, id: string, de: unknown, ate: unknown, banco?: Pool) {
+  return obterAgenda({ autorizacao: autor.autorizacao, id, de, ate }, deps(banco));
+}
+
+async function livresDe(autor: Membro, id: string, dia: number) {
+  const agenda = await lerAgenda(autor, id, diaDaqui(dia), diaDaqui(dia + 1));
+  return agenda.livres.map((inicio) => inicio.slice(11));
+}
+
+function marcar(
+  autor: Membro,
+  profissionalId: string,
+  pacienteId: string,
+  inicio: string,
+  banco?: Pool,
+) {
+  return marcarConsulta(
+    { autorizacao: autor.autorizacao, corpo: { profissionalId, pacienteId, inicio } },
+    deps(banco),
+    corpoAgendamento,
+  );
+}
+
+function cancelar(autor: Membro, id: string, corpo: unknown = { motivo: "Desistiu" }, banco?: Pool) {
+  return cancelarConsulta(
+    { autorizacao: autor.autorizacao, id, corpo },
+    deps(banco),
+    corpoCancelamento,
+  );
+}
+
+function reagendar(autor: Membro, id: string, inicio: string, banco?: Pool) {
+  return reagendarConsulta(
+    { autorizacao: autor.autorizacao, id, corpo: { inicio } },
+    deps(banco),
+    corpoReagendamento,
+  );
+}
+
+async function consultasDe(profissionalId: string) {
+  const linhas = await pool.query(
+    `select id, paciente_id, unidade_id, to_char(inicio, 'YYYY-MM-DD"T"HH24:MI') as inicio,
+            situacao, reagendado_de, motivo_cancelamento as motivo, cancelado_por,
+            cancelado_em is not null as com_data, criado_por
+     from agendamento where profissional_id = $1 order by criado_em, agendamento.inicio`,
+    [profissionalId],
+  );
+  return linhas.rows;
+}
+
+async function marcadasDe(profissionalId: string): Promise<string[]> {
+  return (await consultasDe(profissionalId))
+    .filter(({ situacao }) => situacao === "agendado")
+    .map(({ id }) => id)
+    .sort();
+}
+
+function recusadas(fins: PromiseSettledResult<unknown>[]): ErroHttp[] {
+  return fins.flatMap((fim) => {
+    if (fim.status === "fulfilled") return [];
+    assert.ok(fim.reason instanceof ErroHttp, String(fim.reason));
+    assert.equal(fim.reason.status, 409, fim.reason.message);
+    return [fim.reason];
+  });
+}
+
+test("a agenda traz o período com consultas, bloqueios e livres, e deixa rastro", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const outra = await criarUnidadeDeTeste(`UBS ${randomUUID()}`);
+  const dia = diaDaqui(7);
+  const seguinte = diaDaqui(8);
+  const consulta = { profissional: ana, pacienteId: paciente.id, unidade };
+  const id = await inserirConsulta({ ...consulta, inicio: `${dia}T08:00` });
+  await inserirConsulta({ ...consulta, inicio: `${dia}T09:30`, cancelada: true });
+  await inserirConsulta({ ...consulta, inicio: `${seguinte}T08:00` });
+  await inserirConsulta({ ...consulta, unidade: outra, inicio: `${dia}T08:30` });
+  const bloqueio = await bloquear(ana, ana.id, { inicio: `${dia}T09:00`, fim: `${dia}T09:30` });
+  await bloquear(ana, ana.id, { inicio: `${seguinte}T00:00`, fim: `${seguinte}T01:00` });
+
+  const { agora, ...agenda } = await lerAgenda(ana, ana.id.toUpperCase(), dia, seguinte);
+  assert.match(agora, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+  const cbo = await pool.query("select descricao from cbo where codigo = '225130'");
+  const especialidade = cbo.rows[0].descricao;
+  const ficha = { id: ana.id, nome: "Ana Agenda", cbo: "225130", especialidade };
+  assert.deepEqual(agenda, {
+    profissional: { ...ficha, papel: "medicina", agendavel: true },
+    intervalos: TODO_DIA,
+    bloqueios: [
+      {
+        id: null,
+        inicio: `${dia}T08:30`,
+        fim: `${dia}T09:00`,
+        motivo: "Consulta em outra unidade",
+      },
+      bloqueio,
+    ],
+    agendamentos: [
+      {
+        id,
+        inicio: `${dia}T08:00`,
+        fim: `${dia}T08:30`,
+        paciente: { id: paciente.id, nome: paciente.nome },
+        profissional: ficha,
+      },
+    ],
+    livres: [`${dia}T09:30`],
+  });
+  assert.equal(JSON.stringify(agenda).includes(paciente.cpf), false);
+  assert.deepEqual(await auditoriasDe(ana, "agenda"), [
+    { ficha_id: ana.id, acao: "ler", campo: "periodo", anterior: null, novo: `${dia}/${seguinte}` },
+  ]);
+
+  const semRastro = {
+    async query(sql: string, valores?: unknown[]) {
+      if (sql.includes("insert into auditoria")) throw new Error("auditoria fora");
+      return pool.query(sql, valores);
+    },
+  } as unknown as Pool;
+  await assert.rejects(lerAgenda(ana, ana.id, dia, seguinte, semRastro), /auditoria fora/);
+});
+
+test("a agenda aceita até 31 dias e recusa período que não é data ou não anda", async () => {
+  const { ana } = await criarEquipe();
+  for (const [de, ate] of [
+    ["2027-01-01", "2027-02-02"],
+    ["2027-01-01", "2027-01-01"],
+    ["2027-01-02", "2027-01-01"],
+    ["2027-02-30", "2027-03-05"],
+    ["2027-13-01", "2027-13-05"],
+    ["0000-01-01", "0000-01-05"],
+    ["2027-01-01T00:00", "2027-01-05"],
+    [undefined, "2027-01-05"],
+    ["2027-01-01", undefined],
+    [["2027-01-01"], "2027-01-05"],
+  ]) {
+    await esperarErro(lerAgenda(ana, ana.id, de, ate), 400, "Período inválido.");
+  }
+  assert.deepEqual(await auditoriasDe(ana, "agenda"), []);
+  assert.deepEqual((await lerAgenda(ana, ana.id, "2027-01-01", "2027-02-01")).livres, []);
+});
+
+test("marcar grava a consulta, ocupa o horário e audita", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const inicio = `${diaDaqui(7)}T08:30`;
+  const criada = await marcar(ana, ana.id.toUpperCase(), paciente.id, inicio);
+  const agenda = await lerAgenda(ana, ana.id, diaDaqui(7), diaDaqui(8));
+  assert.deepEqual(agenda.agendamentos, [criada]);
+  assert.equal(criada.inicio, inicio);
+  assert.deepEqual(await livresDe(ana, ana.id, 7), ["08:00", "09:00", "09:30"]);
+  assert.deepEqual(await consultasDe(ana.id), [
+    {
+      id: criada.id,
+      paciente_id: paciente.id,
+      unidade_id: unidade,
+      inicio,
+      situacao: "agendado",
+      reagendado_de: null,
+      motivo: null,
+      cancelado_por: null,
+      com_data: false,
+      criado_por: ana.usuarioId,
+    },
+  ]);
+
+  // repetir devolve a mesma, mesmo que o horário já não sirva para uma nova
+  await pool.query("delete from agenda_expediente where profissional_id = $1", [ana.id]);
+  assert.deepEqual(await marcar(ana, ana.id, paciente.id, inicio), criada);
+  assert.equal((await consultasDe(ana.id)).length, 1);
+  assert.deepEqual(await auditoriasDe(ana, "agendamento"), [
+    { ficha_id: criada.id, acao: "criar", campo: "inicio", anterior: null, novo: inicio },
+  ]);
+});
+
+test("marcar recusa horário que não serve, sem gravar", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const bia = await criarMembro(unidade);
+  await gravarExpediente(ana, bia.id, TODO_DIA);
+  const outroPaciente = await criarPaciente(unidade);
+  const dia = diaDaqui(7);
+  await bloquear(ana, ana.id, { inicio: `${dia}T09:00`, fim: `${dia}T09:30` });
+  const { id } = await marcar(ana, ana.id, paciente.id, `${dia}T08:00`);
+
+  const casos: [string, string, string, number, string][] = [
+    [ana.id, paciente.id, `${diaDaqui(-2)}T08:00`, 400, "Escolha um horário futuro."],
+    [ana.id, paciente.id, `${dia}T10:00`, 409, "Fora do expediente do profissional."],
+    [ana.id, paciente.id, `${dia}T09:00`, 409, "Horário bloqueado."],
+    [ana.id, outroPaciente.id, `${dia}T08:00`, 409, OCUPADO],
+    [bia.id, paciente.id, `${dia}T08:00`, 409, PACIENTE_OCUPADO],
+    [ana.id, paciente.id, `${dia}T08:15`, 400, "Agendamento inválido."],
+  ];
+  for (const [profissionalId, pacienteId, inicio, status, mensagem] of casos) {
+    await esperarErro(marcar(ana, profissionalId, pacienteId, inicio), status, mensagem);
+  }
+  await assert.rejects(
+    marcar(ana, ana.id, paciente.id, `${dia}T08:30`, poolSemAuditoria()),
+    /auditoria fora/,
+  );
+  assert.deepEqual(await marcadasDe(ana.id), [id]);
+  assert.deepEqual(await marcadasDe(bia.id), []);
+});
+
+test("marcar só aceita profissional agendável e paciente ativo da própria unidade", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const outra = await criarEquipeComExpediente();
+  const bloqueado = await criarMembro(unidade, "bloqueado");
+  const inicio = `${diaDaqui(7)}T08:00`;
+  // ainda visível, por causa da consulta futura
+  await inserirConsulta({ profissional: bloqueado, pacienteId: paciente.id, unidade, inicio });
+
+  for (const id of [outra.ana.id, bloqueado.id, randomUUID()]) {
+    await esperarErro(marcar(ana, id, paciente.id, inicio), 404, NAO_ENCONTRADO.profissional);
+  }
+  const inativo = await criarPaciente(unidade, { situacao: "inativo" });
+  const solto = await criarPaciente(null);
+  for (const id of [outra.paciente.id, inativo.id, solto.id, randomUUID()]) {
+    await esperarErro(marcar(ana, ana.id, id, inicio), 404, NAO_ENCONTRADO.paciente);
+  }
+  assert.deepEqual(await marcadasDe(ana.id), []);
+});
+
+test("duas marcações simultâneas do mesmo horário: uma grava e a outra recebe 409", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const outroPaciente = await criarPaciente(unidade);
+  const inicio = `${diaDaqui(7)}T08:00`;
+  const fins = await Promise.allSettled([
+    marcar(ana, ana.id, paciente.id, inicio),
+    marcar(ana, ana.id, outroPaciente.id, inicio),
+  ]);
+  assert.deepEqual(recusadas(fins).map(({ message }) => message), [OCUPADO]);
+  assert.equal((await marcadasDe(ana.id)).length, 1);
+
+  const repetidas = await Promise.all([
+    marcar(ana, ana.id, paciente.id, `${diaDaqui(8)}T08:00`),
+    marcar(ana, ana.id, paciente.id, `${diaDaqui(8)}T08:00`),
+  ]);
+  assert.deepEqual(repetidas[0], repetidas[1]);
+  assert.equal((await marcadasDe(ana.id)).length, 2);
+});
+
+test("o mesmo paciente com dois profissionais no mesmo horário: só um grava", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const bia = await criarMembro(unidade);
+  await gravarExpediente(ana, bia.id, TODO_DIA);
+  const inicio = `${diaDaqui(7)}T08:00`;
+  const fins = await Promise.allSettled([
+    marcar(ana, ana.id, paciente.id, inicio),
+    marcar(ana, bia.id, paciente.id, inicio),
+  ]);
+  assert.deepEqual(recusadas(fins).map(({ message }) => message), [PACIENTE_OCUPADO]);
+});
+
+test("marcação e bloqueio simultâneos do mesmo horário: só um grava", async () => {
+  const { ana, paciente } = await criarEquipeComExpediente();
+  for (let dia = 7; dia < 17; dia += 1) {
+    const data = diaDaqui(dia);
+    const acoes = [
+      () => marcar(ana, ana.id, paciente.id, `${data}T08:00`),
+      () => bloquear(ana, ana.id, { inicio: `${data}T08:00`, fim: `${data}T09:00` }),
+    ];
+    // alterna quem sai na frente
+    if (dia % 2) acoes.reverse();
+    const fins = await Promise.allSettled<unknown>(acoes.map((acao) => acao()));
+    assert.equal(recusadas(fins).length, 1);
+    const agenda = await lerAgenda(ana, ana.id, data, diaDaqui(dia + 1));
+    assert.equal(agenda.agendamentos.length + agenda.bloqueios.length, 1);
+  }
+});
+
+test("cancelar exige motivo, libera o horário e grava motivo, autor e data", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const bia = await criarMembro(unidade);
+  const inicio = `${diaDaqui(7)}T08:00`;
+  const { id } = await marcar(ana, ana.id, paciente.id, inicio);
+
+  for (const corpo of [undefined, {}, { motivo: "  ab " }]) {
+    await esperarErro(cancelar(bia, id, corpo ?? null), 400, "Informe o motivo do cancelamento.");
+  }
+  await assert.rejects(cancelar(bia, id, undefined, poolSemAuditoria()), /auditoria fora/);
+  assert.deepEqual(await marcadasDe(ana.id), [id]);
+
+  assert.deepEqual(await cancelar(bia, id, { motivo: " Paciente viajou " }), { ok: true });
+  assert.deepEqual(await livresDe(ana, ana.id, 7), ["08:00", "08:30", "09:00", "09:30"]);
+  assert.deepEqual(await listarConsultasDoPaciente(ana.autorizacao, paciente.id, deps()), []);
+  const [linha] = await consultasDe(ana.id);
+  assert.equal(linha.situacao, "cancelado");
+  assert.equal(linha.motivo, "Paciente viajou");
+  assert.equal(linha.cancelado_por, bia.usuarioId);
+  assert.equal(linha.com_data, true);
+  assert.deepEqual(await auditoriasDe(bia, "agendamento"), [
+    { ficha_id: id, acao: "cancelar", campo: "situacao", anterior: "agendado", novo: "cancelado" },
+  ]);
+
+  await esperarErro(cancelar(bia, id), 409, "Esta consulta já foi cancelada.");
+  await esperarErro(reagendar(bia, id, `${diaDaqui(7)}T09:00`), 409, "Esta consulta já foi cancelada.");
+  await marcar(ana, ana.id, paciente.id, inicio);
+});
+
+test("consulta passada não é cancelada nem reagendada", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const id = await inserirConsulta({
+    profissional: ana,
+    pacienteId: paciente.id,
+    unidade,
+    inicio: `${diaDaqui(-2)}T08:00`,
+  });
+  const recusa = "Esta consulta já começou ou já passou.";
+  await esperarErro(cancelar(ana, id), 409, recusa);
+  await esperarErro(reagendar(ana, id, `${diaDaqui(7)}T08:00`), 409, recusa);
+  assert.deepEqual(await marcadasDe(ana.id), [id]);
+});
+
+test("profissional bloqueado depois de marcar deixa cancelar, mas não reagendar", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const bia = await criarMembro(unidade);
+  await gravarExpediente(ana, bia.id, TODO_DIA);
+  const { id } = await marcar(ana, bia.id, paciente.id, `${diaDaqui(7)}T08:00`);
+  await pool.query("update usuario set situacao = 'bloqueado' where id = $1", [bia.usuarioId]);
+
+  const agenda = await lerAgenda(ana, bia.id, diaDaqui(7), diaDaqui(8));
+  assert.equal(agenda.profissional.agendavel, false);
+  assert.deepEqual(agenda.agendamentos.map((consulta) => consulta.id), [id]);
+  assert.deepEqual(agenda.livres, []);
+  await esperarErro(reagendar(ana, id, `${diaDaqui(7)}T09:00`), 409, NAO_ATENDE);
+  assert.deepEqual(await marcadasDe(bia.id), [id]);
+  assert.deepEqual(await cancelar(ana, id), { ok: true });
+});
+
+test("reagendar cancela a antiga e cria a nova, e repetir devolve a mesma", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const de = `${diaDaqui(7)}T08:00`;
+  const para = `${diaDaqui(8)}T09:30`;
+  const antiga = await marcar(ana, ana.id, paciente.id, de);
+  const nova = await reagendar(ana, antiga.id, para);
+  assert.deepEqual(nova, {
+    ...antiga,
+    id: nova.id,
+    inicio: para,
+    fim: `${diaDaqui(8)}T10:00`,
+  });
+  assert.notEqual(nova.id, antiga.id);
+  assert.deepEqual(await reagendar(ana, antiga.id, para), nova);
+  await esperarErro(
+    reagendar(ana, antiga.id, `${diaDaqui(8)}T09:00`),
+    409,
+    "Esta consulta já foi cancelada.",
+  );
+
+  const comum = { paciente_id: paciente.id, unidade_id: unidade, criado_por: ana.usuarioId };
+  assert.deepEqual(await consultasDe(ana.id), [
+    {
+      ...comum,
+      id: antiga.id,
+      inicio: de,
+      situacao: "cancelado",
+      reagendado_de: null,
+      motivo: "Reagendado.",
+      cancelado_por: ana.usuarioId,
+      com_data: true,
+    },
+    {
+      ...comum,
+      id: nova.id,
+      inicio: para,
+      situacao: "agendado",
+      reagendado_de: antiga.id,
+      motivo: null,
+      cancelado_por: null,
+      com_data: false,
+    },
+  ]);
+  const auditorias = await auditoriasDe(ana, "agendamento");
+  assert.equal(auditorias.length, 3);
+  const esperadas = [
+    { ficha_id: antiga.id, acao: "criar", campo: "inicio", anterior: null, novo: de },
+    { ficha_id: antiga.id, acao: "reagendar", campo: "inicio", anterior: de, novo: para },
+    { ficha_id: nova.id, acao: "criar", campo: "inicio", anterior: null, novo: para },
+  ];
+  for (const esperada of esperadas) {
+    // as duas do reagendamento têm o mesmo now(), então a ordem entre elas não é fixa
+    assert.ok(auditorias.some((linha) => isDeepStrictEqual(linha, esperada)), esperada.acao);
+  }
+  assert.deepEqual(await livresDe(ana, ana.id, 7), ["08:00", "08:30", "09:00", "09:30"]);
+});
+
+test("reagendar recusado mantém a consulta antiga marcada", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const bia = await criarMembro(unidade);
+  await gravarExpediente(ana, bia.id, TODO_DIA);
+  const outroPaciente = await criarPaciente(unidade);
+  const dia = diaDaqui(7);
+  const { id } = await marcar(ana, ana.id, paciente.id, `${dia}T08:00`);
+  const ocupada = await marcar(ana, ana.id, outroPaciente.id, `${dia}T08:30`);
+  await marcar(ana, bia.id, paciente.id, `${dia}T09:30`);
+  await bloquear(ana, ana.id, { inicio: `${dia}T09:00`, fim: `${dia}T09:30` });
+
+  const casos: [string, number, string][] = [
+    [`${dia}T08:00`, 400, "Escolha um horário diferente do atual."],
+    [`${dia}T08:30`, 409, OCUPADO],
+    [`${dia}T09:00`, 409, "Horário bloqueado."],
+    [`${dia}T09:30`, 409, PACIENTE_OCUPADO],
+    [`${dia}T10:00`, 409, "Fora do expediente do profissional."],
+    [`${diaDaqui(-2)}T08:00`, 400, "Escolha um horário futuro."],
+    ["amanhã", 400, "Escolha um horário válido."],
+  ];
+  for (const [inicio, status, mensagem] of casos) {
+    await esperarErro(reagendar(ana, id, inicio), status, mensagem);
+  }
+  await assert.rejects(
+    reagendar(ana, id, `${diaDaqui(8)}T08:00`, poolSemAuditoria()),
+    /auditoria fora/,
+  );
+  await pool.query("update paciente set situacao = 'inativo' where id = $1", [paciente.id]);
+  await esperarErro(reagendar(ana, id, `${diaDaqui(8)}T08:00`), 404, NAO_ENCONTRADO.paciente);
+  assert.deepEqual(await marcadasDe(ana.id), [id, ocupada.id].sort());
+});
+
+test("dois reagendamentos cruzados do mesmo profissional não perdem consulta", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const outroPaciente = await criarPaciente(unidade);
+  const dia = diaDaqui(7);
+  const primeira = await marcar(ana, ana.id, paciente.id, `${dia}T08:00`);
+  const segunda = await marcar(ana, ana.id, outroPaciente.id, `${dia}T09:00`);
+  const fins = await Promise.allSettled([
+    reagendar(ana, primeira.id, segunda.inicio),
+    reagendar(ana, segunda.id, primeira.inicio),
+  ]);
+  assert.deepEqual(recusadas(fins).map(({ message }) => message), [OCUPADO, OCUPADO]);
+  assert.deepEqual(await marcadasDe(ana.id), [primeira.id, segunda.id].sort());
+});
+
+// Segura cada insert de consulta até que os dois pedidos tenham cancelado a antiga.
+function poolComEncontro(participantes: number): Pool {
+  let faltam = participantes;
+  let liberar = () => {};
+  const todos = new Promise<void>((resolver) => {
+    liberar = resolver;
+  });
+  return {
+    query: pool.query.bind(pool),
+    async connect() {
+      const cliente = await pool.connect();
+      return {
+        async query(sql: string, valores?: unknown[]) {
+          if (sql.includes("insert into agendamento")) {
+            faltam -= 1;
+            if (faltam === 0) liberar();
+            await todos;
+          }
+          return cliente.query(sql, valores);
+        },
+        release: () => cliente.release(),
+      };
+    },
+  } as unknown as Pool;
+}
+
+test("impasse entre reagendamentos cruzados do mesmo paciente vira 409 e nada se perde", async () => {
+  const { unidade, ana, paciente } = await criarEquipeComExpediente();
+  const bia = await criarMembro(unidade);
+  await gravarExpediente(ana, bia.id, TODO_DIA);
+  const dia = diaDaqui(7);
+  const comAna = await marcar(ana, ana.id, paciente.id, `${dia}T08:00`);
+  const comBia = await marcar(ana, bia.id, paciente.id, `${dia}T09:00`);
+  const banco = poolComEncontro(2);
+  const fins = await Promise.allSettled([
+    reagendar(ana, comAna.id, comBia.inicio, banco),
+    reagendar(ana, comBia.id, comAna.inicio, banco),
+  ]);
+  // o banco derruba um; o outro então encontra a consulta que o primeiro não cancelou
+  assert.deepEqual(
+    recusadas(fins).map(({ message }) => message).sort(),
+    [AGENDA_MUDOU, PACIENTE_OCUPADO].sort(),
+  );
+  assert.deepEqual(await marcadasDe(ana.id), [comAna.id]);
+  assert.deepEqual(await marcadasDe(bia.id), [comBia.id]);
 });
 
 test("carregarEsquemasAgenda acha os seis contratos a partir do diretório compilado", async () => {
