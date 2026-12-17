@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 5
 Depende de: 4, 6
 Toca: `apps/atendimento/app/agenda/modal-confirmacao.tsx`, `apps/atendimento/app/agenda/modal-detalhes.tsx`, `apps/atendimento/app/agenda/agenda.tsx`, `apps/atendimento/app/agenda/grade.tsx`, `apps/atendimento/app/globals.css`
@@ -46,10 +46,10 @@ Acceptance criteria covered: 6, 7, 8 e 9 (tela).
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
-- [ ] Banco, processos e chaves de Redis criados por esta task apagados
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
+- [x] Banco, processos e chaves de Redis criados por esta task apagados
 
 ## Workflow
 
