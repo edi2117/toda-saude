@@ -1,7 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { criarProfissional, listarCbos, type CboItem, type CorpoProfissional } from "@todasaude/api-client";
+import { useEffect, useRef, useState } from "react";
+import {
+  criarProfissional,
+  enviarFotoProfissional,
+  listarCbos,
+  type CboItem,
+  type CorpoProfissional,
+} from "@todasaude/api-client";
 import { esquecerToken } from "../sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "../acesso";
 import { corpoVazio, FormularioProfissional } from "../formulario";
@@ -16,6 +22,9 @@ export default function NovoProfissional() {
   const [negado, setNegado] = useState(false);
   const [senha, setSenha] = useState<string | null>(null);
   const [vista, setVista] = useState<boolean | null>(null);
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const seguindo = useRef(false);
+  const criadoId = useRef<string | null>(null);
 
   useEffect(() => {
     setVista(sessionStorage.getItem(SENHA_VISTA) === "1");
@@ -43,20 +52,35 @@ export default function NovoProfissional() {
   }, [sessao]);
 
   async function salvar() {
-    if (sessao.estado !== "token") return;
+    if (sessao.estado !== "token" || seguindo.current) return;
+    seguindo.current = true;
     setErro(null);
-    const resposta = await criarProfissional(urlDaApiPublica(), sessao.token, valor);
-    if (!resposta.ok) {
-      if (resposta.status === 401) {
-        esquecerToken();
-        setErro("Sessão inválida.");
+    try {
+      if (!criadoId.current) {
+        const resposta = await criarProfissional(urlDaApiPublica(), sessao.token, valor);
+        if (!resposta.ok) {
+          if (resposta.status === 401) {
+            esquecerToken();
+            setErro("Sessão inválida.");
+          } else if (resposta.status === 403) setNegado(true);
+          else setErro(resposta.mensagem);
+          return;
+        }
+        criadoId.current = resposta.corpo.id;
+        sessionStorage.setItem(SENHA_VISTA, "1");
+        setSenha(resposta.corpo.senhaTemporaria);
       }
-      else if (resposta.status === 403) setNegado(true);
-      else setErro(resposta.mensagem);
-      return;
+      if (arquivo) {
+        const foto = await enviarFotoProfissional(urlDaApiPublica(), sessao.token, criadoId.current, arquivo);
+        if (!foto.ok) {
+          setErro(`Profissional cadastrado, mas a foto não foi enviada: ${foto.mensagem}`);
+          return;
+        }
+        setArquivo(null);
+      }
+    } finally {
+      seguindo.current = false;
     }
-    sessionStorage.setItem(SENHA_VISTA, "1");
-    setSenha(resposta.corpo.senhaTemporaria);
   }
 
   if (sessao.estado === "falha") return <p>Sessão inválida.</p>;
@@ -67,6 +91,12 @@ export default function NovoProfissional() {
         <p>{senha}</p>
         <p>Esta senha não aparece de novo.</p>
         <p>http://localhost:3012/entrar</p>
+        {erro ? <p style={{ fontSize: 14, color: "#9f1239" }}>{erro}</p> : null}
+        {erro && arquivo ? (
+          <button className="btn primary" type="button" onClick={() => void salvar()}>
+            Enviar a foto de novo
+          </button>
+        ) : null}
       </main>
     );
   }
@@ -102,6 +132,7 @@ export default function NovoProfissional() {
           aoMudar={setValor}
           aoSalvar={() => void salvar()}
           textoSalvar="Salvar"
+          foto={{ url: null, arquivo, aoEscolher: setArquivo }}
         />
       </div>
     </>

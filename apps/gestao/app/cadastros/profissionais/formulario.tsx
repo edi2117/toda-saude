@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { CboItem, CorpoProfissional } from "@todasaude/api-client";
 
 export const UFS = [
@@ -50,6 +50,18 @@ const controle = {
   boxSizing: "border-box" as const,
 };
 
+const botaoSecundario = {
+  minHeight: 36,
+  padding: "7px 12px",
+  boxSizing: "border-box" as const,
+  borderRadius: 10,
+  border: "1px solid #cbd5e1",
+  background: "#fff",
+  fontSize: 14,
+  fontWeight: 700,
+  cursor: "pointer",
+};
+
 const sexoOpcoes = [
   ["feminino", "Feminino"],
   ["masculino", "Masculino"],
@@ -84,6 +96,26 @@ const vinculoOpcoes = [
   ["residente", "Residente"],
 ] as const;
 
+export const TIPOS_FOTO = ["image/jpeg", "image/png", "image/webp"];
+export const LIMITE_FOTO = 2_000_000;
+
+export type FotoDoFormulario = {
+  url: string | null;
+  arquivo: File | null;
+  aoEscolher: (arquivo: File | null) => void;
+  aoRemover?: () => void;
+  removendo?: boolean;
+};
+
+export function idadeDe(nascimento: string, hoje = new Date()): number | null {
+  const lido = /^(\d{4})-(\d{2})-(\d{2})$/.exec(nascimento);
+  if (!lido) return null;
+  const [ano, mes, dia] = [Number(lido[1]), Number(lido[2]), Number(lido[3])];
+  let idade = hoje.getFullYear() - ano;
+  if (hoje.getMonth() + 1 < mes || (hoje.getMonth() + 1 === mes && hoje.getDate() < dia)) idade -= 1;
+  return idade >= 0 && idade < 130 ? idade : null;
+}
+
 export function FormularioProfissional({
   valor,
   cbos,
@@ -92,6 +124,7 @@ export function FormularioProfissional({
   aoMudar,
   aoSalvar,
   textoSalvar,
+  foto,
 }: {
   valor: CorpoProfissional;
   cbos: CboItem[];
@@ -100,7 +133,39 @@ export function FormularioProfissional({
   aoMudar: (valor: CorpoProfissional) => void;
   aoSalvar: () => void;
   textoSalvar: string;
+  foto: FotoDoFormulario;
 }) {
+  const [previa, setPrevia] = useState<string | null>(null);
+  const [erroFoto, setErroFoto] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!foto.arquivo) {
+      setPrevia(null);
+      return;
+    }
+    const url = URL.createObjectURL(foto.arquivo);
+    setPrevia(url);
+    return () => URL.revokeObjectURL(url);
+  }, [foto.arquivo]);
+
+  function escolher(arquivo: File | null) {
+    if (arquivo && !TIPOS_FOTO.includes(arquivo.type)) {
+      setErroFoto("Use uma foto JPG, PNG ou WebP.");
+      foto.aoEscolher(null);
+      return;
+    }
+    if (arquivo && arquivo.size > LIMITE_FOTO) {
+      setErroFoto("A foto aceita no máximo 2 MB.");
+      foto.aoEscolher(null);
+      return;
+    }
+    setErroFoto(null);
+    foto.aoEscolher(arquivo);
+  }
+
+  const imagem = previa ?? foto.url;
+  const idade = idadeDe(valor.nascimento);
+
   function texto(campo: keyof CorpoProfissional, recebido: string) {
     aoMudar({ ...valor, [campo]: recebido });
   }
@@ -123,10 +188,155 @@ export function FormularioProfissional({
         .ficha-pro select:focus {
           outline: 3px solid #0369a1;
         }
+        .ficha-pro .foto-escolher:focus-within {
+          outline: 3px solid #0369a1;
+        }
+        .ficha-pro .perfil-pro {
+          grid-template-columns: 128px 1fr;
+        }
+        @media (max-width: 640px) {
+          .ficha-pro .perfil-pro {
+            grid-template-columns: 1fr;
+            justify-items: center;
+          }
+          .ficha-pro .perfil-pro-campos {
+            width: 100%;
+          }
+        }
       `}</style>
-      <Campo rotulo="Nome" cheio>
-        <input style={controle} value={valor.nome} onChange={(evento) => texto("nome", evento.target.value)} />
-      </Campo>
+      <div
+        className="perfil-pro"
+        style={{
+          gridColumn: "1 / -1",
+          background: "#f0fdfa",
+          border: "1px solid #e2e8f0",
+          borderRadius: 10,
+          padding: 16,
+          margin: "0 0 8px",
+          display: "grid",
+          columnGap: 20,
+          alignItems: "start",
+        }}
+      >
+        <div style={{ display: "grid", justifyItems: "center", rowGap: 10, paddingTop: 14 }}>
+          {imagem ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={imagem}
+              alt="Foto do profissional"
+              width={112}
+              height={112}
+              style={{
+                width: 112,
+                height: 112,
+                objectFit: "cover",
+                borderRadius: "50%",
+                border: "3px solid #fff",
+                boxShadow: "0 0 0 1px #cbd5e1",
+                background: "#e2e8f0",
+              }}
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              style={{
+                width: 112,
+                height: 112,
+                borderRadius: "50%",
+                border: "3px solid #fff",
+                boxShadow: "0 0 0 1px #cbd5e1",
+                background: "#ccfbf1",
+                color: "#0f766e",
+                display: "grid",
+                placeItems: "center",
+                fontSize: 40,
+                fontWeight: 700,
+              }}
+            >
+              {iniciais(valor.nome)}
+            </div>
+          )}
+          <label
+            className="foto-escolher"
+            htmlFor="foto"
+            style={{
+              position: "relative",
+              display: "inline-block",
+              minHeight: 36,
+              padding: "7px 12px",
+              boxSizing: "border-box",
+              borderRadius: 10,
+              border: "1px solid #cbd5e1",
+              background: "#fff",
+              fontSize: 14,
+              fontWeight: 700,
+              cursor: "pointer",
+              textAlign: "center",
+            }}
+          >
+            {imagem ? "Trocar foto" : "Escolher foto"}
+            <input
+              id="foto"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(evento) => {
+                escolher(evento.target.files?.[0] ?? null);
+                evento.target.value = "";
+              }}
+              style={{ position: "absolute", width: 1, height: 1, opacity: 0, overflow: "hidden" }}
+            />
+          </label>
+          {foto.arquivo ? (
+            <button type="button" onClick={() => escolher(null)} style={botaoSecundario}>
+              Descartar a escolha
+            </button>
+          ) : foto.url && foto.aoRemover ? (
+            <button
+              type="button"
+              disabled={foto.removendo}
+              onClick={() => {
+                if (window.confirm("Remover a foto deste profissional?")) foto.aoRemover?.();
+              }}
+              style={{ ...botaoSecundario, color: "#9f1239", opacity: foto.removendo ? 0.6 : 1 }}
+            >
+              {foto.removendo ? "Removendo…" : "Remover foto"}
+            </button>
+          ) : null}
+          <span style={{ fontSize: 12, color: "#334155", textAlign: "center" }}>JPG, PNG ou WebP, até 2 MB.</span>
+          {erroFoto ? (
+            <span role="alert" style={{ fontSize: 14, color: "#9f1239", textAlign: "center" }}>
+              {erroFoto}
+            </span>
+          ) : null}
+        </div>
+        <div className="perfil-pro-campos" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 16 }}>
+          <Campo rotulo="Nome" cheio>
+            <input style={controle} value={valor.nome} onChange={(evento) => texto("nome", evento.target.value)} />
+          </Campo>
+          <Campo rotulo="Data de nascimento">
+            <input
+              style={controle}
+              type="date"
+              value={valor.nascimento}
+              onChange={(evento) => texto("nascimento", evento.target.value)}
+            />
+          </Campo>
+          <Campo rotulo="Idade">
+            <input
+              style={{ ...controle, background: "#f1f5f9" }}
+              value={idade === null ? "" : `${idade} ${idade === 1 ? "ano" : "anos"}`}
+              readOnly
+              tabIndex={-1}
+            />
+          </Campo>
+          <Campo rotulo="Sexo">
+            <Selecao valor={valor.sexo} aoMudar={(recebido) => texto("sexo", recebido)} opcoes={sexoOpcoes} />
+          </Campo>
+          <Campo rotulo="Cor">
+            <Selecao valor={valor.cor} aoMudar={(recebido) => texto("cor", recebido)} opcoes={corOpcoes} />
+          </Campo>
+        </div>
+      </div>
       <Campo rotulo="CBO" cheio>
         <select style={controle} value={valor.cbo} onChange={(evento) => texto("cbo", evento.target.value)}>
           <option value="">Selecione</option>
@@ -162,20 +372,6 @@ export function FormularioProfissional({
       </Campo>
       <Campo rotulo="CNS">
         <input style={controle} value={valor.cns} onChange={(evento) => texto("cns", evento.target.value)} />
-      </Campo>
-      <Campo rotulo="Data de nascimento">
-        <input
-          style={controle}
-          type="date"
-          value={valor.nascimento}
-          onChange={(evento) => texto("nascimento", evento.target.value)}
-        />
-      </Campo>
-      <Campo rotulo="Sexo">
-        <Selecao valor={valor.sexo} aoMudar={(recebido) => texto("sexo", recebido)} opcoes={sexoOpcoes} />
-      </Campo>
-      <Campo rotulo="Cor">
-        <Selecao valor={valor.cor} aoMudar={(recebido) => texto("cor", recebido)} opcoes={corOpcoes} />
       </Campo>
       <Campo rotulo="Etnia">
         <input style={controle} value={valor.etnia} onChange={(evento) => texto("etnia", evento.target.value)} />
@@ -272,6 +468,14 @@ export function FormularioProfissional({
       </p>
     </form>
   );
+}
+
+function iniciais(nome: string) {
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  if (partes.length === 0) return "?";
+  const primeira = partes[0]![0]!;
+  const ultima = partes.length > 1 ? partes[partes.length - 1]![0]! : "";
+  return (primeira + ultima).toUpperCase();
 }
 
 function Selecao({
