@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   atualizarProfissional,
@@ -15,6 +15,7 @@ import {
 } from "@todasaude/api-client";
 import { esquecerToken } from "../sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "../acesso";
+import { AvisoSalvo, pausarSalvo } from "../aviso";
 import { corpoVazio, FormularioProfissional } from "../formulario";
 
 function textoOuVazio(valor: string | null) {
@@ -56,6 +57,7 @@ function valorDaFicha(ficha: FichaProfissional): CorpoProfissional {
 }
 
 export default function EditarProfissional() {
+  const roteador = useRouter();
   const parametros = useParams<{ id: string }>();
   const id = parametros.id;
   const { sessao } = useSessao();
@@ -68,7 +70,16 @@ export default function EditarProfissional() {
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [fotoUrl, setFotoUrl] = useState<string | null>(null);
   const [removendo, setRemovendo] = useState(false);
+  const [salvo, setSalvo] = useState(false);
   const seguindo = useRef(false);
+  const vivo = useRef(true);
+
+  useEffect(() => {
+    vivo.current = true;
+    return () => {
+      vivo.current = false;
+    };
+  }, []);
 
   function mostrarFoto(url: string | null) {
     setFotoUrl((anterior) => {
@@ -168,6 +179,9 @@ export default function EditarProfissional() {
         setArquivo(null);
         await carregarFoto(sessao.token);
       }
+      setSalvo(true);
+      await pausarSalvo();
+      if (vivo.current) roteador.push("/cadastros/profissionais");
     } finally {
       seguindo.current = false;
     }
@@ -186,6 +200,7 @@ export default function EditarProfissional() {
         <h1>{valor.nome}</h1>
       </div>
       <div className="panel">
+        {salvo ? <AvisoSalvo /> : null}
         <FormularioProfissional
           valor={valor}
           cbos={cbos}
