@@ -73,6 +73,14 @@ type DadosSituacaoValidado = {
   motivo: string | null;
 };
 
+type DadosConvenioValidado = {
+  plano: string;
+  numeroCarteira: string;
+  titular: string | null;
+  validade: string | null;
+  ativo: boolean;
+};
+
 export type EsquemaSeguro<T> = {
   safeParse(
     valor: unknown,
@@ -84,6 +92,7 @@ export type EsquemaSeguro<T> = {
 export type EsquemasPaciente = {
   corpoPaciente: EsquemaSeguro<DadosPacienteValidado>;
   corpoSituacaoPaciente: EsquemaSeguro<DadosSituacaoValidado>;
+  corpoConvenioPaciente: EsquemaSeguro<DadosConvenioValidado>;
 };
 
 const importarModulo = new Function(
@@ -745,4 +754,100 @@ export async function emitirSenhaTemporariaPaciente(
   }
 
   return { senhaTemporaria: senha };
+}
+
+export async function salvarConvenioPaciente(
+  pedido: { autorizacao?: string; id: string; corpo: unknown },
+  deps: Dependencias,
+  esquemas: EsquemasPaciente,
+): Promise<ConvenioPaciente> {
+  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  if (!REGEX_UUID.test(pedido.id)) throw new ErroHttp(404, "Paciente não encontrado.");
+
+  const validado = esquemas.corpoConvenioPaciente.safeParse(pedido.corpo);
+  if (!validado.success) {
+    const primeira = validado.error.issues[0];
+    throw new ErroHttp(400, primeira?.message ?? "Dados do convênio inválidos.");
+  }
+  const corpo = validado.data;
+
+  const cliente = await deps.pool.connect();
+  let convenioId: string = randomUUID();
+  try {
+    await cliente.query("begin");
+    const paciente = await cliente.query("select id from paciente where id = $1 for update", [pedido.id]);
+    if (!paciente.rows[0]) throw new ErroHttp(404, "Paciente não encontrado.");
+
+    const existente = await cliente.query<{ id: string }>(
+      "select id from paciente_convenio where paciente_id = $1 for update",
+      [pedido.id],
+    );
+    if (existente.rows[0]) {
+      convenioId = existente.rows[0].id;
+      await cliente.query(
+        `update paciente_convenio set
+           plano = $2,
+           numero_carteira = $3,
+           titular = $4,
+           validade = $5::date,
+           ativo = $6,
+           atualizado_em = now()
+         where id = $1`,
+        [convenioId, corpo.plano, corpo.numeroCarteira, corpo.titular, corpo.validade, corpo.ativo],
+      );
+    } else {
+      await cliente.query(
+        `insert into paciente_convenio (
+           id, paciente_id, plano, numero_carteira, titular, validade, ativo, atualizado_em
+         ) values ($1, $2, $3, $4, $5, $6::date, $7, now())`,
+        [convenioId, pedido.id, corpo.plano, corpo.numeroCarteira, corpo.titular, corpo.validade, corpo.ativo],
+      );
+    }
+
+    await cliente.query(
+      `insert into auditoria (id, quando, autor_id, ficha, ficha_id, acao, campo, valor_anterior, valor_novo)
+       values ($1, now(), $2, 'paciente', $3, 'editar', 'convenio', null, $4)`,
+      [randomUUID(), ator.usuarioId, pedido.id, corpo.plano],
+    );
+
+    await cliente.query("commit");
+  } catch (erro) {
+    try {
+      await cliente.query("rollback");
+    } catch {
+      // transação já encerrada
+    }
+    if (erro instanceof ErroHttp) throw erro;
+    throw new ErroHttp(503, "Não foi possível salvar o convênio.");
+  } finally {
+    cliente.release();
+  }
+
+  const linha = await deps.pool.query<{
+    id: string;
+    plano: string;
+    numero_carteira: string;
+    titular: string | null;
+    validade: string | null;
+    ativo: boolean;
+    atualizado_em: string;
+  }>(
+    `select id, plano, numero_carteira, titular,
+            to_char(validade, 'YYYY-MM-DD') as validade,
+            ativo,
+            to_char(atualizado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as atualizado_em
+     from paciente_convenio where id = $1`,
+    [convenioId],
+  );
+  const c = linha.rows[0];
+  if (!c) throw new ErroHttp(503, "Não foi possível carregar o convênio.");
+  return {
+    id: c.id,
+    plano: c.plano,
+    numeroCarteira: c.numero_carteira,
+    titular: c.titular,
+    validade: c.validade,
+    ativo: c.ativo,
+    atualizadoEm: c.atualizado_em,
+  };
 }

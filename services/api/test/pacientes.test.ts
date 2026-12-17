@@ -2,11 +2,26 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
-import { corpoPaciente, corpoSituacaoPaciente } from "../../../packages/contracts/src/paciente.ts";
+import {
+  corpoConvenioPaciente,
+  corpoPaciente,
+  corpoSituacaoPaciente,
+} from "../../../packages/contracts/src/paciente.ts";
 import { ErroHttp } from "../src/auth/erro.ts";
 import type { IdentidadeToken, PortasAutenticacao } from "../src/auth/portas.ts";
 import { migrar } from "../src/db/migrate.ts";
 import { criarPool } from "../src/db/pool.ts";
+import type { PortasArquivo } from "../src/pacientes/paciente.arquivos.ts";
+import {
+  guardarFotoPaciente,
+  lerFotoPaciente,
+  LIMITE_FOTO_PACIENTE,
+  removerFotoPaciente,
+} from "../src/pacientes/paciente.foto.ts";
+import {
+  obterProntuarioGestao,
+  semearProntuarioGestao,
+} from "../src/pacientes/paciente.prontuario.ts";
 import {
   alterarSituacaoPaciente,
   atualizarPaciente,
@@ -15,6 +30,7 @@ import {
   type EsquemasPaciente,
   listarPacientes,
   obterPaciente,
+  salvarConvenioPaciente,
 } from "../src/pacientes/paciente.service.ts";
 
 const pool = criarPool(
@@ -30,6 +46,28 @@ const usuariosCriados: string[] = [];
 const esquemas: EsquemasPaciente = {
   corpoPaciente,
   corpoSituacaoPaciente,
+  corpoConvenioPaciente,
+};
+
+const PNG_MINIMO = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
+
+const objetos = new Map<string, { bytes: Buffer; tipo: string }>();
+const arquivos: PortasArquivo = {
+  async guardar(e) {
+    objetos.set(e.chave, { bytes: e.bytes, tipo: e.tipo });
+  },
+  async apagar(e) {
+    objetos.delete(e.chave);
+  },
+  async ler(e) {
+    const o = objetos.get(e.chave);
+    return o ? { bytes: o.bytes } : null;
+  },
+  async obter(e) {
+    return objetos.get(e.chave) ?? null;
+  },
 };
 
 function gerarCpfValido(semente: number): string {
@@ -119,6 +157,17 @@ after(async () => {
     await pool.query("delete from auditoria where ficha = 'paciente' and ficha_id = any($1::uuid[])", [
       pacientesCriados,
     ]);
+    await pool.query("delete from paciente_sinal_vital where paciente_id = any($1::uuid[])", [pacientesCriados]);
+    await pool.query("delete from paciente_registro_clinico where paciente_id = any($1::uuid[])", [
+      pacientesCriados,
+    ]);
+    await pool.query("delete from paciente_medicamento where paciente_id = any($1::uuid[])", [pacientesCriados]);
+    await pool.query("delete from paciente_alergia where paciente_id = any($1::uuid[])", [pacientesCriados]);
+    await pool.query("delete from paciente_historico_familiar where paciente_id = any($1::uuid[])", [
+      pacientesCriados,
+    ]);
+    await pool.query("delete from paciente_procedimento where paciente_id = any($1::uuid[])", [pacientesCriados]);
+    await pool.query("delete from paciente_convenio where paciente_id = any($1::uuid[])", [pacientesCriados]);
     await pool.query("delete from paciente where id = any($1::uuid[])", [pacientesCriados]);
   }
   if (usuariosCriados.length > 0) {
@@ -361,4 +410,122 @@ test("edita paciente, emite senha temporária (cria ou reemite) e altera situaç
     esquemas,
   );
   assert.equal(inativadoComMotivo.motivoInativacao, "Mudança de município");
+});
+
+test("foto exige gestão, aceita PNG e recusa tipo/tamanho inválidos", async () => {
+  const semente = Math.floor(Math.random() * 800000) + 500000;
+  const criado = await criarPaciente(
+    { autorizacao: "Bearer tok-gestao", corpo: corpoBase(semente) },
+    deps,
+    esquemas,
+  );
+  pacientesCriados.push(criado.id);
+
+  await assert.rejects(
+    () => lerFotoPaciente({ autorizacao: undefined, id: criado.id }, deps, arquivos),
+    (e: unknown) => e instanceof ErroHttp && (e.status === 401 || e.status === 403),
+  );
+  await assert.rejects(
+    () => lerFotoPaciente({ autorizacao: "Bearer tok-medico", id: criado.id }, deps, arquivos),
+    (e: unknown) => e instanceof ErroHttp && e.status === 403,
+  );
+
+  const comFoto = await guardarFotoPaciente(
+    { autorizacao: "Bearer tok-gestao", id: criado.id, arquivo: { buffer: PNG_MINIMO } },
+    deps,
+    arquivos,
+  );
+  assert.ok(comFoto.fotoChave?.startsWith(`paciente/${criado.id}/`));
+  assert.ok(objetos.has(comFoto.fotoChave!));
+
+  const lida = await lerFotoPaciente(
+    { autorizacao: "Bearer tok-gestao", id: criado.id },
+    deps,
+    arquivos,
+  );
+  assert.equal(lida.tipo, "image/png");
+  assert.ok(lida.bytes.equals(PNG_MINIMO));
+
+  await assert.rejects(
+    () =>
+      guardarFotoPaciente(
+        {
+          autorizacao: "Bearer tok-gestao",
+          id: criado.id,
+          arquivo: { buffer: Buffer.from("nao-e-imagem") },
+        },
+        deps,
+        arquivos,
+      ),
+    (e: unknown) => e instanceof ErroHttp && e.status === 400 && e.message === "Foto inválida.",
+  );
+
+  await assert.rejects(
+    () =>
+      guardarFotoPaciente(
+        {
+          autorizacao: "Bearer tok-gestao",
+          id: criado.id,
+          arquivo: { buffer: Buffer.alloc(LIMITE_FOTO_PACIENTE + 1, 0xff) },
+        },
+        deps,
+        arquivos,
+      ),
+    (e: unknown) => e instanceof ErroHttp && e.status === 400 && e.message === "Foto inválida.",
+  );
+
+  const semFoto = await removerFotoPaciente(
+    { autorizacao: "Bearer tok-gestao", id: criado.id },
+    deps,
+    arquivos,
+  );
+  assert.equal(semFoto.fotoChave, null);
+});
+
+test("salva convênio e semeia prontuário demo de forma idempotente", async () => {
+  const semente = Math.floor(Math.random() * 800000) + 600000;
+  const criado = await criarPaciente(
+    { autorizacao: "Bearer tok-gestao", corpo: corpoBase(semente, { nome: "Carlos Demo" }) },
+    deps,
+    esquemas,
+  );
+  pacientesCriados.push(criado.id);
+
+  const convenio = await salvarConvenioPaciente(
+    {
+      autorizacao: "Bearer tok-gestao",
+      id: criado.id,
+      corpo: {
+        plano: "SUS Municipal / Cartão Cidadão",
+        numeroCarteira: "SUS-998877",
+        titular: null,
+        validade: "2029-12-31",
+        ativo: true,
+      },
+    },
+    deps,
+    esquemas,
+  );
+  assert.equal(convenio.plano, "SUS Municipal / Cartão Cidadão");
+  assert.equal(convenio.numeroCarteira, "SUS-998877");
+
+  const ficha = await obterPaciente("Bearer tok-gestao", criado.id, deps);
+  assert.equal(ficha.convenio?.numeroCarteira, "SUS-998877");
+
+  const vazio = await obterProntuarioGestao("Bearer tok-gestao", criado.id, deps);
+  assert.equal(vazio.temDadosClinicos, false);
+
+  const demo = await semearProntuarioGestao("Bearer tok-gestao", criado.id, deps);
+  assert.equal(demo.temDadosClinicos, true);
+  assert.equal(demo.sinaisVitais.length, 6);
+  assert.equal(demo.registrosClinicos.length, 16);
+  assert.equal(demo.medicamentos.length, 4);
+  assert.equal(demo.alergias.length, 2);
+  assert.equal(demo.historicoFamiliar.length, 3);
+  assert.equal(demo.procedimentos.length, 3);
+
+  const demo2 = await semearProntuarioGestao("Bearer tok-gestao", criado.id, deps);
+  assert.equal(demo2.sinaisVitais.length, 6);
+  assert.equal(demo2.registrosClinicos.length, 16);
+  assert.equal(demo2.medicamentos.length, 4);
 });
