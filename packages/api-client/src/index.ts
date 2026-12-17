@@ -36,3 +36,30 @@ export {
   atualizarUnidade,
 } from "./unidades";
 export type { Unidade } from "./unidades";
+
+export {
+  agendarConsulta,
+  buscarPacientes,
+  cadastrarPacienteRapido,
+  cancelarConsulta,
+  criarBloqueio,
+  listarConsultasDoPaciente,
+  listarProfissionaisDaUnidade,
+  obterAgenda,
+  obterExpediente,
+  reagendarConsulta,
+  removerBloqueio,
+  salvarExpediente,
+} from "./atendimento";
+export type {
+  Agenda,
+  Agendamento,
+  Bloqueio,
+  Configuracao,
+  CorpoAgendamento,
+  CorpoBloqueio,
+  CorpoPacienteRapido,
+  Intervalo,
+  PacienteAgenda,
+  ProfissionalAgenda,
+} from "./atendimento";

@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 4
 Depende de: 3, 4, 5
 Toca: `packages/api-client/src/atendimento.ts`, `packages/api-client/src/profissionais.ts`, `packages/api-client/src/index.ts`, `apps/atendimento/app/agenda/page.tsx`, `apps/atendimento/app/agenda/agenda.tsx`, `apps/atendimento/app/agenda/busca-paciente.tsx`, `apps/atendimento/app/agenda/cadastro-rapido.tsx`, `apps/atendimento/app/agenda/grade.tsx`, `apps/atendimento/app/agenda/eventos.ts`, `apps/atendimento/app/globals.css`, `apps/atendimento/test/agenda.test.ts`
@@ -55,10 +55,10 @@ Acceptance criteria covered: 1, 3 e 5 (tela).
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
-- [ ] Banco, processos e chaves de Redis criados por esta task apagados
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
+- [x] Banco, processos e chaves de Redis criados por esta task apagados
 
 ## Workflow
 

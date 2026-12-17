@@ -383,8 +383,9 @@ dialog::backdrop {
   min-height: 44px;
 }
 
-.grade .fc .livre,
-.grade .fc .ocupado {
+.grade .fc .livre[tabindex],
+.grade .fc .ocupado[tabindex],
+.grade .fc .fc-list-event:has([tabindex]) {
   cursor: pointer;
 }
 
