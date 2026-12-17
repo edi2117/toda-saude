@@ -5,3 +5,5 @@ export { corpoProfissional } from "./profissional.ts";
 export type { CorpoProfissional } from "./profissional.ts";
 export { corpoCampanha } from "./campanha.ts";
 export type { CorpoCampanha } from "./campanha.ts";
+export { corpoUnidade } from "./unidade.ts";
+export type { CorpoUnidade } from "./unidade.ts";

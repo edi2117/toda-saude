@@ -1,12 +1,218 @@
-import { TelaEspera } from "../pacientes/tela-espera";
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { listarUnidades, type Unidade } from "@todasaude/api-client";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardFooter } from "@/components/ui/card";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { esquecerToken } from "./sessao";
+import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "./acesso";
+
+const COLUNAS = ["Nome", "Endereço", "Telefone", "E-mail", "Horário", "Responsável", "Foto", "Ação"] as const;
+const TAMANHO_PAGINA = 20;
+
+const controle = {
+  width: "100%",
+  minHeight: 44,
+  background: "#fff",
+  border: "1px solid #cbd5e1",
+  borderRadius: 10,
+  padding: "10px 12px",
+  boxSizing: "border-box" as const,
+};
 
 export default function PaginaUnidades() {
+  const { sessao } = useSessao();
+  const [fichas, setFichas] = useState<Unidade[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [negado, setNegado] = useState(false);
+  const [pagina, setPagina] = useState(1);
+  const [rascunho, setRascunho] = useState("");
+  const [aplicada, setAplicada] = useState<string | null>(null);
+  const [buscando, setBuscando] = useState(false);
+  const lista = useRef<HTMLDivElement>(null);
+  const consulta = useRef(0);
+
+  useEffect(() => {
+    if (sessao.estado !== "token") return;
+    let ativo = true;
+    void listarUnidades(urlDaApiPublica(), sessao.token).then((resposta) => {
+      if (!ativo) return;
+      if (!resposta.ok) {
+        if (resposta.status === 401) {
+          esquecerToken();
+          setErro("Sessão inválida.");
+          return;
+        }
+        if (resposta.status === 403) setNegado(true);
+        else setErro(resposta.mensagem);
+        return;
+      }
+      setFichas(resposta.corpo);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [sessao]);
+
+  const total = fichas?.length ?? 0;
+  const paginas = Math.max(1, Math.ceil(total / TAMANHO_PAGINA));
+  const atual = Math.min(pagina, paginas);
+  const inicio = (atual - 1) * TAMANHO_PAGINA;
+  const fatia = fichas?.slice(inicio, inicio + TAMANHO_PAGINA) ?? [];
+
+  function irPara(proxima: number) {
+    const destino = Math.min(Math.max(proxima, 1), paginas);
+    setPagina(destino);
+    if (lista.current) lista.current.scrollTop = 0;
+  }
+
+  async function buscar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (buscando || sessao.estado !== "token") return;
+    const token = sessao.token;
+    const termo = rascunho.trim();
+    const anterior = aplicada;
+    const minha = ++consulta.current;
+    setAplicada(termo);
+    setPagina(1);
+    setBuscando(true);
+    if (lista.current) lista.current.scrollTop = 0;
+    const resposta = await listarUnidades(urlDaApiPublica(), token, termo);
+    if (minha !== consulta.current) return;
+    setBuscando(false);
+    if (!resposta.ok) {
+      setAplicada(anterior);
+      setErro("Não foi possível buscar. A lista abaixo é da consulta anterior.");
+      return;
+    }
+    setFichas(resposta.corpo);
+    setErro(null);
+  }
+
+  if (sessao.estado === "falha") return <p className="text-destructive" role="alert">Sessão inválida.</p>;
+  if (negado) return <p className="text-destructive" role="alert">{SEM_PERMISSAO}</p>;
+  if (sessao.estado !== "token" || fichas === null) {
+    if (erro) return <p className="text-destructive" role="alert">{erro}</p>;
+    return <p className="text-muted-foreground">Consultando a API…</p>;
+  }
+
   return (
-    <TelaEspera
-      titulo="Unidades"
-      textoEspera="A lista de unidades entra aqui."
-      hrefNovo="/cadastros/unidades/novo"
-      rotuloNovo="Nova unidade"
-    />
+    <>
+      <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
+        <h1 className="text-3xl font-semibold tracking-tight text-foreground">Unidades</h1>
+        <Button asChild size="lg">
+          <Link href="/cadastros/unidades/novo">Nova unidade</Link>
+        </Button>
+      </div>
+      <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <form onSubmit={buscar} className="flex shrink-0 flex-wrap items-end gap-3 px-4 pt-4 pb-1.25">
+          <div className="flex w-64 max-w-full flex-col gap-1">
+            <label htmlFor="busca" className="text-sm font-medium text-foreground">
+              Busca
+            </label>
+            <input
+              id="busca"
+              name="q"
+              autoComplete="off"
+              maxLength={200}
+              placeholder="Nome da unidade"
+              style={controle}
+              value={rascunho}
+              onChange={(evento) => setRascunho(evento.target.value)}
+            />
+          </div>
+          <Button type="submit" disabled={buscando}>
+            Buscar
+          </Button>
+        </form>
+        {aplicada ? (
+          <p className="shrink-0 px-4 pt-2 text-sm text-muted-foreground">Resultados para “{aplicada}”.</p>
+        ) : null}
+        {erro ? <p className="shrink-0 px-4 pt-4 text-sm text-destructive" role="alert">{erro}</p> : null}
+        <div ref={lista} className="min-h-0 min-w-0 flex-1 overflow-auto">
+          <Table className="w-max min-w-full">
+            <TableCaption>Lista de unidades</TableCaption>
+            <TableHeader>
+              <TableRow>
+                {COLUNAS.map((coluna) => (
+                  <TableHead key={coluna} scope="col">{coluna}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {fatia.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={COLUNAS.length} className="py-8 text-muted-foreground">
+                    {aplicada ? "Nenhuma unidade encontrada." : "Nenhuma unidade cadastrada."}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                fatia.map((unidade) => (
+                  <TableRow key={unidade.id}>
+                    <TableCell>
+                      <Link
+                        href={`/cadastros/unidades/${unidade.id}`}
+                        className="font-semibold text-primary underline-offset-4 hover:underline"
+                      >
+                        {unidade.nome}
+                      </Link>
+                    </TableCell>
+                    <TableCell>{unidade.endereco}</TableCell>
+                    <TableCell>{unidade.telefone}</TableCell>
+                    <TableCell>{unidade.email}</TableCell>
+                    <TableCell>{unidade.horarioDeFuncionamento}</TableCell>
+                    <TableCell>{unidade.responsavel ?? "-"}</TableCell>
+                    <TableCell>
+                      {unidade.fotoChave ? (
+                        <img
+                          src={`${urlDaApiPublica()}/unidades/${unidade.id}/foto`}
+                          alt=""
+                          width={32}
+                          height={32}
+                          className="rounded border"
+                        />
+                      ) : null}
+                    </TableCell>
+                    <TableCell>
+                      <Link href={`/cadastros/unidades/${unidade.id}`}>Editar</Link>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+        {total > 0 ? (
+          <CardFooter className="shrink-0 justify-between gap-3 border-t border-border px-4 py-3">
+            <p className="text-sm text-muted-foreground">
+              {inicio + 1}–{inicio + fatia.length} de {total}
+            </p>
+            <nav aria-label="Paginação" className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={atual === 1} onClick={() => irPara(atual - 1)}>
+                Anterior
+              </Button>
+              {Array.from({ length: paginas }, (_, indice) => indice + 1).map((numero) => (
+                <Button
+                  key={numero}
+                  type="button"
+                  variant={numero === atual ? "default" : "outline"}
+                  size="sm"
+                  aria-current={numero === atual ? "page" : undefined}
+                  onClick={() => irPara(numero)}
+                >
+                  {numero}
+                </Button>
+              ))}
+              <Button type="button" variant="outline" size="sm" disabled={atual === paginas} onClick={() => irPara(atual + 1)}>
+                Próxima
+              </Button>
+            </nav>
+          </CardFooter>
+        ) : null}
+      </Card>
+    </>
   );
 }
