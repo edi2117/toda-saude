@@ -18,6 +18,7 @@ export type Paciente = {
   cpf: string;
   telefone: string;
   email: string;
+  nomeMae: string | null;
   sexo: "feminino" | "masculino" | "outro" | null;
   tipoSanguineo: string | null;
   cns: string | null;
@@ -109,6 +110,7 @@ export type CorpoPacienteCliente = {
   cpf: string;
   telefone: string;
   email: string;
+  nomeMae?: string | null;
   sexo?: string | null;
   tipoSanguineo?: string | null;
   cns?: string | null;

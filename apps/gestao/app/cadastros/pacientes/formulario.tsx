@@ -21,6 +21,7 @@ export type ValoresPaciente = {
   cpf: string;
   telefone: string;
   email: string;
+  nomeMae: string;
   sexo: string;
   tipoSanguineo: string;
   cns: string;
@@ -41,6 +42,7 @@ export const valoresVazios: ValoresPaciente = {
   cpf: "",
   telefone: "",
   email: "",
+  nomeMae: "",
   sexo: "",
   tipoSanguineo: "",
   cns: "",
@@ -75,6 +77,8 @@ export function corpoDaApi(valor: ValoresPaciente, opcoes?: { incluirCriarAcesso
     bairro: valor.bairro.trim(),
     municipio: valor.municipio.trim(),
   };
+  if (valor.nomeMae.trim()) corpo.nomeMae = valor.nomeMae.trim();
+  else corpo.nomeMae = null;
   if (valor.sexo) corpo.sexo = valor.sexo;
   else corpo.sexo = null;
   if (valor.tipoSanguineo) corpo.tipoSanguineo = valor.tipoSanguineo;
@@ -353,6 +357,16 @@ export function FormularioPaciente({
             placeholder="paciente@exemplo.com.br"
             value={valor.email}
             onChange={(evento) => texto("email", evento.target.value)}
+          />
+        </Campo>
+
+        <Campo rotulo="Nome da mãe" opcional cheio>
+          <input
+            className={CLASSE_CAMPO}
+            maxLength={160}
+            placeholder="Nome completo da mãe"
+            value={valor.nomeMae}
+            onChange={(evento) => texto("nomeMae", evento.target.value)}
           />
         </Campo>
 

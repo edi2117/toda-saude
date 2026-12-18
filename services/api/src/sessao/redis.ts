@@ -90,3 +90,33 @@ export async function removerSessao(id: string): Promise<void> {
     // sem sessão no Redis, o cookie expirado já basta para o cliente
   }
 }
+
+export async function gravarJson(chave: string, valor: unknown, ttl: number): Promise<boolean> {
+  try {
+    const db = await redis();
+    await db.set(chave, JSON.stringify(valor), { EX: ttl });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function lerJson<T>(chave: string): Promise<T | null> {
+  try {
+    const db = await redis();
+    const valor = await db.get(chave);
+    if (!valor) return null;
+    return JSON.parse(valor) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function apagarChave(chave: string): Promise<void> {
+  try {
+    const db = await redis();
+    await db.del(chave);
+  } catch {
+    // a chave expira sozinha pelo TTL
+  }
+}

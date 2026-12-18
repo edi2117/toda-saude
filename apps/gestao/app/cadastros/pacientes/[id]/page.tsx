@@ -46,6 +46,7 @@ function valoresDoPaciente(p: Paciente): ValoresPaciente {
     cpf: formatarCpf(p.cpf) === "—" ? p.cpf : formatarCpf(p.cpf),
     telefone: formatarTelefone(p.telefone) === "—" ? p.telefone : formatarTelefone(p.telefone),
     email: p.email,
+    nomeMae: p.nomeMae ?? "",
     sexo: p.sexo ?? "",
     tipoSanguineo: p.tipoSanguineo ?? "",
     cns: p.cns ?? "",
