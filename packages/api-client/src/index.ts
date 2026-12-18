@@ -36,3 +36,32 @@ export {
   atualizarUnidade,
 } from "./unidades";
 export type { Unidade } from "./unidades";
+
+export {
+  alterarSituacaoPaciente,
+  atualizarPaciente,
+  baixarFotoPaciente,
+  criarPaciente,
+  emitirSenhaTemporariaPaciente,
+  enviarFotoPaciente,
+  listarPacientes,
+  obterMeuProntuario,
+  obterPaciente,
+  obterProntuarioPaciente,
+  removerFotoPaciente,
+  salvarConvenioPaciente,
+  semearMeuProntuario,
+  semearProntuarioPaciente,
+} from "./pacientes";
+export type {
+  AlergiaPaciente,
+  ConvenioPaciente,
+  CorpoPacienteCliente,
+  HistoricoFamiliarPaciente,
+  MedicamentoPaciente,
+  Paciente,
+  ProcedimentoPaciente,
+  ProntuarioPaciente,
+  RegistroClinicoPaciente,
+  SinalVitalPaciente,
+} from "./pacientes";
