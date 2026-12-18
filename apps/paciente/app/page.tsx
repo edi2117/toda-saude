@@ -39,6 +39,10 @@ export default function Page() {
           return;
         }
         const dados = (await resposta.json()) as FichaPaciente;
+        if (dados.senhaTemporaria) {
+          router.replace("/primeiro-acesso");
+          return;
+        }
         setFicha(dados);
         setEstado("ok");
       })

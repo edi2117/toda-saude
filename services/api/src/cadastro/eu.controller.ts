@@ -18,6 +18,7 @@ type Ficha = {
   tipo_sanguineo: string | null;
   origem: string;
   situacao: string;
+  senha_temporaria: boolean | null;
 };
 
 type PedidoHttp = { header(nome: string): string | undefined };
@@ -54,10 +55,13 @@ export class EuController {
     await client.connect();
     try {
       const lido = await client.query<Ficha>(
-        `SELECT id, nome, to_char(nascimento, 'YYYY-MM-DD') AS nascimento,
-                cpf, telefone, email, logradouro, numero, bairro, municipio,
-                cns, tipo_sanguineo, origem, situacao
-         FROM paciente WHERE id = $1`,
+        `SELECT p.id, p.nome, to_char(p.nascimento, 'YYYY-MM-DD') AS nascimento,
+                p.cpf, p.telefone, p.email, p.logradouro, p.numero, p.bairro, p.municipio,
+                p.cns, p.tipo_sanguineo, p.origem, p.situacao, a.senha_temporaria
+         FROM paciente p
+         JOIN usuario u ON u.id = p.usuario_id
+         LEFT JOIN autenticacao_conta a ON a.id = u.conta_id
+         WHERE p.id = $1`,
         [sessao.pacienteId],
       );
       const ficha = lido.rows[0];
@@ -81,6 +85,7 @@ export class EuController {
         fotoUrl: null,
         origem: ficha.origem,
         situacao: ficha.situacao,
+        senhaTemporaria: ficha.senha_temporaria === true,
       });
     } finally {
       await client.end();

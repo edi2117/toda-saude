@@ -75,9 +75,6 @@ export default function Entrar() {
         </div>
         <p className="login-eyebrow">Área do paciente</p>
         <h1 id="titulo-entrar">Entrar</h1>
-        <p className="login-lead">
-          Use o e-mail e a senha que a equipe da UBS cadastrou para você.
-        </p>
         <form onSubmit={aoEnviar} noValidate>
           <div className="field">
             <label htmlFor="email">E-mail</label>
@@ -115,8 +112,11 @@ export default function Entrar() {
             {enviando ? "Entrando…" : "Entrar"}
           </button>
         </form>
+        <p className="login-forgot">
+          <a href="/esqueci-senha">Esqueceu a senha?</a>
+        </p>
         <p className="login-foot">
-          Esqueceu a senha? Fale com a equipe da sua unidade de saúde.
+          Fale com a equipe da sua unidade de saúde, caso tenha dúvidas.
         </p>
       </section>
     </main>
