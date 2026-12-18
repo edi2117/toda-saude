@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { Body, Controller, Post, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Post, Req, Res } from "@nestjs/common";
 import { Client } from "pg";
 import { urlDoBanco } from "../db/migrar";
-import { gravarSessao } from "./redis";
+import { gravarSessao, removerSessao } from "./redis";
 import { papelCasa, pedirToken } from "./token";
 
 const MENSAGEM_CREDENCIAIS = "E-mail ou senha não conferem.";
@@ -22,10 +22,20 @@ function lerEntrada(body: unknown): { email: string; senha: string } | null {
   return { email: campos.email, senha: campos.senha };
 }
 
+type PedidoHttp = { header(nome: string): string | undefined };
 type RespostaHttp = {
   status(codigo: number): { json(corpo: unknown): void };
   setHeader(nome: string, valor: string): void;
 };
+
+function cookieSessao(header: string | undefined): string | null {
+  if (!header) return null;
+  for (const parte of header.split(";")) {
+    const [nome, ...resto] = parte.trim().split("=");
+    if (nome === "todasaude_sessao") return decodeURIComponent(resto.join("="));
+  }
+  return null;
+}
 
 function responder(
   res: RespostaHttp,
@@ -120,5 +130,13 @@ export class SessaoController {
     } finally {
       await client.end();
     }
+  }
+
+  @Delete("v1/sessao")
+  async sair(@Req() req: PedidoHttp, @Res() res: RespostaHttp): Promise<void> {
+    const id = cookieSessao(req.header("cookie"));
+    if (id) await removerSessao(id);
+    res.setHeader("Set-Cookie", "todasaude_sessao=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+    res.status(200).json({ ok: true });
   }
 }
