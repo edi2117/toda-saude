@@ -1,25 +1,7 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
-
-export type FichaPaciente = {
-  id: string;
-  nome: string;
-  nascimento: string;
-  cpf: string;
-  telefone: string;
-  email: string;
-  logradouro: string;
-  numero: string;
-  bairro: string;
-  municipio: string;
-  cns: string | null;
-  tipoSanguineo: string | null;
-  fotoUrl: string | null;
-  origem: string;
-  situacao: string;
-  senhaTemporaria?: boolean;
-};
+import type { FichaPaciente } from "./ficha";
 
 type Aba = "inicio" | "consultas" | "receitas" | "vacinas" | "eventos";
 
@@ -130,7 +112,23 @@ function Icone({ nome }: { nome: Aba }) {
   );
 }
 
-export function HomeView({ ficha, aoSair }: { ficha: FichaPaciente; aoSair: () => void }) {
+function formatarSincronizacao(iso: string): string {
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return "";
+  return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(data);
+}
+
+export function HomeView({
+  ficha,
+  aoSair,
+  semConexao = false,
+  sincronizadoEm = null,
+}: {
+  ficha: FichaPaciente;
+  aoSair: () => void;
+  semConexao?: boolean;
+  sincronizadoEm?: string | null;
+}) {
   const [aba, setAba] = useState<Aba>("inicio");
   const [historico, setHistorico] = useState<string>(DEMO.controle.familiar);
   const [historicoSalvo, setHistoricoSalvo] = useState("");
@@ -165,6 +163,14 @@ export function HomeView({ ficha, aoSair }: { ficha: FichaPaciente; aoSair: () =
         <span>Profissional que atende</span>
         <strong>{DEMO.profissional}</strong>
       </div>
+      {semConexao ? (
+        <div className="offline-banner" role="status">
+          <strong>Sem conexão com o servidor.</strong> Mostrando os dados salvos no dispositivo.
+          {sincronizadoEm && formatarSincronizacao(sincronizadoEm) ? (
+            <span> Última sincronização: {formatarSincronizacao(sincronizadoEm)}.</span>
+          ) : null}
+        </div>
+      ) : null}
       <div className="patient-scroll">
         {aba === "inicio" ? (
           <>

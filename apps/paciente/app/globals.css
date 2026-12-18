@@ -172,3 +172,9 @@ button { cursor: pointer; }
 }
 .link-btn { border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
 .link-btn:disabled { opacity: .6; cursor: not-allowed; }
+.offline-banner {
+  margin: 0 16px 12px; padding: 10px 12px; border-radius: 12px;
+  background: #fef3c7; color: #92400e; font-size: 12px; line-height: 1.4;
+  border: 1px solid #fde68a;
+}
+.offline-banner strong { font-weight: 800; }

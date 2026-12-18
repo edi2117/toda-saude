@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { sair } from "@todasaude/api-client";
+import { limparDadosLocais } from "../offline/db";
 
 const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4010";
 
@@ -75,6 +76,7 @@ export default function PrimeiroAcesso() {
         setErro(corpo?.mensagem ?? "Não foi possível salvar a senha. Tente novamente.");
         return;
       }
+      await limparDadosLocais().catch(() => undefined);
       router.replace("/");
       router.refresh();
     } catch {

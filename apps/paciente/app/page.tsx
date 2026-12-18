@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { sair } from "@todasaude/api-client";
-import { HomeView, type FichaPaciente } from "./home-view";
+import { HomeView } from "./home-view";
+import type { FichaPaciente } from "./ficha";
+import { gravarPerfil, lerPerfil, limparDadosLocais, type PerfilCache } from "./offline/db";
 
 const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4010";
 
@@ -15,20 +17,62 @@ export default function Page() {
   const [estado, setEstado] = useState<Estado>("carregando");
   const [erro, setErro] = useState("");
   const [tentativa, setTentativa] = useState(0);
+  const [semConexao, setSemConexao] = useState(false);
+  const [sincronizadoEm, setSincronizadoEm] = useState<string | null>(null);
+
+  useEffect(() => {
+    const atualizarConexao = () => setSemConexao(!navigator.onLine);
+    atualizarConexao();
+    window.addEventListener("online", atualizarConexao);
+    window.addEventListener("offline", atualizarConexao);
+    return () => {
+      window.removeEventListener("online", atualizarConexao);
+      window.removeEventListener("offline", atualizarConexao);
+    };
+  }, []);
+
+  useEffect(() => {
+    const aoVoltarOnline = () => {
+      if (navigator.onLine) setTentativa((valor) => valor + 1);
+    };
+    window.addEventListener("online", aoVoltarOnline);
+    return () => window.removeEventListener("online", aoVoltarOnline);
+  }, []);
 
   useEffect(() => {
     let ativo = true;
-    setEstado("carregando");
-    setErro("");
-    fetch(`${api}/v1/eu/cadastro`, { credentials: "include", cache: "no-store" })
-      .then(async (resposta) => {
+    async function carregar() {
+      let cache: PerfilCache | null = null;
+      try {
+        cache = await lerPerfil();
+      } catch {
+        cache = null;
+      }
+      if (!ativo) return;
+      if (cache) {
+        setFicha(cache.ficha);
+        setSincronizadoEm(cache.sincronizadoEm);
+        setEstado("ok");
+      } else {
+        setEstado("carregando");
+      }
+      setErro("");
+
+      try {
+        const resposta = await fetch(`${api}/v1/eu/cadastro`, {
+          credentials: "include",
+          cache: "no-store",
+        });
         if (!ativo) return;
         if (resposta.status === 401) {
+          await limparDadosLocais().catch(() => undefined);
           router.replace("/entrar");
           return;
         }
         if (!resposta.ok) {
           const corpo = (await resposta.json().catch(() => null)) as { mensagem?: string } | null;
+          await limparDadosLocais().catch(() => undefined);
+          setFicha(null);
           setErro(
             corpo?.mensagem ??
               (resposta.status === 403
@@ -39,18 +83,36 @@ export default function Page() {
           return;
         }
         const dados = (await resposta.json()) as FichaPaciente;
+        if (!ativo) return;
         if (dados.senhaTemporaria) {
+          await limparDadosLocais().catch(() => undefined);
           router.replace("/primeiro-acesso");
           return;
         }
+        const agora = new Date().toISOString();
         setFicha(dados);
+        setSincronizadoEm(agora);
+        setSemConexao(false);
         setEstado("ok");
-      })
-      .catch(() => {
+        await gravarPerfil({ ficha: dados, sincronizadoEm: agora }).catch(() => undefined);
+      } catch {
         if (!ativo) return;
-        setErro("Não foi possível carregar seus dados. Tente novamente.");
-        setEstado("erro");
-      });
+        if (cache) {
+          setFicha(cache.ficha);
+          setSincronizadoEm(cache.sincronizadoEm);
+          setSemConexao(true);
+          setEstado("ok");
+        } else {
+          setErro(
+            navigator.onLine
+              ? "Não foi possível carregar seus dados. Tente novamente."
+              : "Sem conexão e sem dados salvos neste dispositivo. Conecte-se para abrir o app.",
+          );
+          setEstado("erro");
+        }
+      }
+    }
+    void carregar();
     return () => {
       ativo = false;
     };
@@ -58,6 +120,7 @@ export default function Page() {
 
   async function sairDaConta() {
     await sair(api).catch(() => undefined);
+    await limparDadosLocais().catch(() => undefined);
     router.replace("/entrar");
     router.refresh();
   }
@@ -92,5 +155,12 @@ export default function Page() {
     );
   }
 
-  return <HomeView ficha={ficha} aoSair={sairDaConta} />;
+  return (
+    <HomeView
+      ficha={ficha}
+      aoSair={sairDaConta}
+      semConexao={semConexao}
+      sincronizadoEm={sincronizadoEm}
+    />
+  );
 }
