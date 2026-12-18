@@ -3,7 +3,7 @@ import { Body, Controller, Delete, Post, Put, Req, Res } from "@nestjs/common";
 import { Client } from "pg";
 import { urlDoBanco } from "../db/migrar";
 import { gravarSessao, lerSessao, removerSessao } from "./redis";
-import { papelCasa, pedirToken } from "./token";
+import { papelCorresponde, pedirToken } from "./token";
 
 const MENSAGEM_CREDENCIAIS = "E-mail ou senha não conferem.";
 const MENSAGEM_INATIVA = "Esta conta está inativa.";
@@ -103,7 +103,7 @@ export class SessaoController {
         responder(res, 503, "papel");
         return;
       }
-      if (!papelCasa(papel, usuario.tipo)) {
+      if (!papelCorresponde(papel, usuario.tipo)) {
         responder(res, 403, "papel_divergente");
         return;
       }

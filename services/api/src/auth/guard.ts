@@ -92,14 +92,14 @@ export async function abrirSessao(
   };
 }
 
-function tokenDoBearer(autorizacao: string | undefined): string | null {
+export function tokenDoBearer(autorizacao: string | undefined): string | null {
   if (!autorizacao) return null;
   const partes = autorizacao.split(" ");
   if (partes.length !== 2 || partes[0] !== "Bearer" || !partes[1]) return null;
   return partes[1];
 }
 
-async function resolverIdentidade(
+export async function resolverIdentidade(
   identidade: IdentidadeToken,
   portas: PortasAutenticacao,
 ): Promise<{ email: string; nome: string; papeis: string[] }> {

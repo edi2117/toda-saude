@@ -1,0 +1,86 @@
+import type { Pool } from "pg";
+import { ErroHttp } from "./erro.ts";
+import type { PortasAutenticacao, IdentidadeToken } from "./portas.ts";
+import { tokenDoBearer, resolverIdentidade } from "./guard.ts";
+import type { Perfil } from "./perfil-mapper.ts";
+
+export type Dependencias = {
+  pool: Pool;
+  portas: PortasAutenticacao;
+};
+
+export async function exigirAdminOuGestor(
+  autorizacao: string | undefined,
+  deps: Dependencias,
+): Promise<{ usuarioId: string; perfil: Perfil }> {
+  const token = tokenDoBearer(autorizacao);
+  if (!token) {
+    throw new ErroHttp(401, "Sessão inválida.");
+  }
+
+  const identidade = await deps.portas.verificarToken(token);
+  if (!identidade?.sub) {
+    throw new ErroHttp(401, "Sessão inválida.");
+  }
+
+  const resolvida = await resolverIdentidade(identidade, deps.portas);
+  if (!resolvida.email) {
+    throw new ErroHttp(401, "Sessão inválida.");
+  }
+
+  const usuario = await deps.pool.query<{
+    id: string;
+    perfil: string;
+    situacao: string;
+  }>("select id, perfil, situacao from usuario where conta_id = $1", [identidade.sub]);
+
+  const row = usuario.rows[0];
+  if (!row) {
+    throw new ErroHttp(401, "Sessão inválida.");
+  }
+
+  const perfil = row.perfil as Perfil;
+  if (perfil !== "admin" && perfil !== "gestor") {
+    throw new ErroHttp(403, "Sem permissão.");
+  }
+
+  if (row.situacao === "bloqueado") {
+    throw new ErroHttp(403, "Esta conta está inativa.");
+  }
+
+  return { usuarioId: row.id, perfil };
+}
+
+export async function verificarPermissaoCriar(
+  atorPerfil: Perfil,
+  alvoPerfil: Perfil,
+): Promise<void> {
+  if (atorPerfil === "gestor" && (alvoPerfil === "admin" || alvoPerfil === "gestor")) {
+    throw new ErroHttp(403, "Gestor não pode criar usuários com perfil admin ou gestor.");
+  }
+}
+
+export async function verificarPermissaoInativar(
+  atorId: string,
+  atorPerfil: Perfil,
+  alvoId: string,
+  alvoPerfil: Perfil,
+  pool: Pool,
+): Promise<void> {
+  if (atorPerfil === "gestor" && (alvoPerfil === "admin" || alvoPerfil === "gestor")) {
+    throw new ErroHttp(403, "Gestor não pode inativar usuários com perfil admin ou gestor.");
+  }
+
+  if (atorId === alvoId) {
+    throw new ErroHttp(409, "Não é possível inativar a própria conta.");
+  }
+
+  if (atorPerfil === "admin" && alvoPerfil === "admin") {
+    const adminsAtivos = await pool.query<{ count: number }>(
+      `select count(*)::int as count from usuario where perfil = 'admin' and situacao = 'ativo'`,
+    );
+    if ((adminsAtivos.rows[0]?.count ?? 0) <= 1) {
+      throw new ErroHttp(409, "Não é possível inativar o último administrador ativo.");
+    }
+  }
+}
