@@ -1,3 +1,5 @@
+import { papelParaPerfil } from "../auth/perfil-mapper.ts";
+
 const PAPEIS = new Set([
   "cidadao",
   "medicina",
@@ -50,12 +52,11 @@ export async function pedirToken(
   return { ok: true, accessToken: json.token, expiresIn, papel };
 }
 
-export function papelCasa(papel: string, tipo: string): boolean {
-  if (papel === "cidadao") {
-    return tipo === "cidadao";
-  }
-  if (papel === "gestao") {
-    return tipo === "administrador";
-  }
-  return tipo === "profissional";
+export function papelCorresponde(papel: string, tipoLegado: string): boolean {
+  if (!papel) return false;
+  const perfilDoPapel = papelParaPerfil(papel);
+  const perfilDoTipo = tipoLegado === "cidadao" ? "paciente"
+    : tipoLegado === "administrador" ? "admin"
+    : "profissional";
+  return perfilDoPapel === perfilDoTipo;
 }

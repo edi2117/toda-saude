@@ -26,6 +26,16 @@ export type {
   Resposta,
 } from "./profissionais";
 
+export {
+  criarUsuario,
+  listarUsuarios,
+  inativarUsuario,
+} from "./usuarios";
+export type {
+  UsuarioLista,
+  RespostaCriarUsuario,
+} from "./usuarios";
+
 export { baixarImagemCampanha, criarCampanha, listarCampanhas } from "./campanhas";
 export type { Campanha } from "./campanhas";
 
