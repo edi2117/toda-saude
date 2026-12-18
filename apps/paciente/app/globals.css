@@ -42,7 +42,7 @@ button { cursor: pointer; }
 .login-brand strong { display: block; font-size: 15px; letter-spacing: -.01em; }
 .login-brand span { display: block; margin-top: 1px; color: var(--muted); font-size: 12px; }
 .login-eyebrow { margin: 0 0 8px; color: var(--teal); font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
-.login-card h1 { margin: 0; font-size: 32px; letter-spacing: -.03em; }
+.login-card h1 { margin: 0 0 22px; font-size: 32px; letter-spacing: -.03em; }
 .login-lead { margin: 10px 0 24px; color: var(--muted); font-size: 14px; line-height: 1.45; }
 .field { display: flex; flex-direction: column; gap: 7px; margin-bottom: 16px; }
 .field label { font-size: 13px; font-weight: 700; }
@@ -61,7 +61,10 @@ button { cursor: pointer; }
   font-weight: 700; font-size: 15px; padding: 13px 16px;
 }
 .login-btn:disabled { opacity: .65; cursor: not-allowed; }
-.login-foot { margin: 18px 0 0; color: var(--muted); font-size: 12px; text-align: center; line-height: 1.4; }
+.login-forgot { margin: 16px 0 0; text-align: center; font-size: 13px; }
+.login-forgot a { color: var(--teal); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.login-foot { margin: 8px 0 0; color: var(--muted); font-size: 12px; text-align: center; line-height: 1.4; }
+.login-note { margin: 0 0 18px; color: var(--muted); font-size: 12px; line-height: 1.4; }
 
 /* Patient app shell */
 .patient-shell {
@@ -167,3 +170,5 @@ button { cursor: pointer; }
   body { padding: 24px 16px; }
   .patient-shell { min-height: calc(100vh - 48px); border-radius: 30px; overflow: hidden; box-shadow: 0 24px 60px rgba(15, 23, 42, .18); }
 }
+.link-btn { border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+.link-btn:disabled { opacity: .6; cursor: not-allowed; }

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { Body, Controller, Delete, Post, Req, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Post, Put, Req, Res } from "@nestjs/common";
 import { Client } from "pg";
 import { urlDoBanco } from "../db/migrar";
-import { gravarSessao, removerSessao } from "./redis";
+import { gravarSessao, lerSessao, removerSessao } from "./redis";
 import { papelCasa, pedirToken } from "./token";
 
 const MENSAGEM_CREDENCIAIS = "E-mail ou senha não conferem.";
@@ -138,5 +138,63 @@ export class SessaoController {
     if (id) await removerSessao(id);
     res.setHeader("Set-Cookie", "todasaude_sessao=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
     res.status(200).json({ ok: true });
+  }
+
+  @Put("v1/sessao/senha")
+  async trocarSenha(
+    @Req() req: PedidoHttp,
+    @Body() body: { senhaNova?: unknown },
+    @Res() res: RespostaHttp,
+  ): Promise<void> {
+    const id = cookieSessao(req.header("cookie"));
+    const sessao = id ? await lerSessao(id) : null;
+    if (!sessao) {
+      responder(res, 401, "sem_sessao", "Sessão inválida.");
+      return;
+    }
+    if (sessao.papel !== "cidadao" || !sessao.pacienteId) {
+      responder(res, 403, "sem_permissao", "Só o paciente altera a própria senha.");
+      return;
+    }
+    const senhaNova = typeof body?.senhaNova === "string" ? body.senhaNova : "";
+    if (senhaNova.length < 8 || senhaNova.length > 128) {
+      responder(res, 400, "senha_invalida", "A senha nova precisa ter de 8 a 128 caracteres.");
+      return;
+    }
+    const client = new Client({ connectionString: urlDoBanco() });
+    await client.connect();
+    try {
+      const linhas = await client.query<{ conta_id: string }>(
+        "SELECT conta_id FROM usuario WHERE id = $1",
+        [sessao.usuarioId],
+      );
+      const contaId = linhas.rows[0]?.conta_id;
+      if (!contaId) {
+        responder(res, 404, "conta_ausente", "Conta não encontrada.");
+        return;
+      }
+      const base = (process.env.AUTENTICACAO_URL ?? "http://autenticacao:4020").replace(/\/$/, "");
+      let resposta: Response;
+      try {
+        resposta = await fetch(`${base}/v1/contas/${encodeURIComponent(contaId)}/senha`, {
+          method: "PUT",
+          headers: {
+            "content-type": "application/json",
+            "x-chave-interna": process.env.AUTENTICACAO_CHAVE ?? "",
+          },
+          body: JSON.stringify({ senha: senhaNova, temporaria: false }),
+        });
+      } catch {
+        responder(res, 503, "autenticacao", "Não foi possível atualizar a senha.");
+        return;
+      }
+      if (!resposta.ok) {
+        responder(res, 503, "autenticacao", "Não foi possível atualizar a senha.");
+        return;
+      }
+      res.status(200).json({ ok: true });
+    } finally {
+      await client.end();
+    }
   }
 }

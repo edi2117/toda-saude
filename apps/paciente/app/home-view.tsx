@@ -18,6 +18,7 @@ export type FichaPaciente = {
   fotoUrl: string | null;
   origem: string;
   situacao: string;
+  senhaTemporaria?: boolean;
 };
 
 type Aba = "inicio" | "consultas" | "receitas" | "vacinas" | "eventos";
