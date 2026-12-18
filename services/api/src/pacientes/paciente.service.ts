@@ -27,6 +27,7 @@ export type Paciente = {
   cpf: string;
   telefone: string;
   email: string;
+  nomeMae: string | null;
   sexo: "feminino" | "masculino" | "outro" | null;
   tipoSanguineo: string | null;
   cns: string | null;
@@ -54,6 +55,7 @@ type DadosPacienteValidado = {
   cpf: string;
   telefone: string;
   email: string;
+  nomeMae: string | null;
   sexo: "feminino" | "masculino" | "outro" | null;
   tipoSanguineo: string | null;
   cns: string | null;
@@ -113,6 +115,7 @@ type LinhaPaciente = {
   cpf: string;
   telefone: string;
   email: string;
+  nomeMae: string | null;
   sexo: "feminino" | "masculino" | "outro" | null;
   tipoSanguineo: string | null;
   cns: string | null;
@@ -148,6 +151,7 @@ const SELECT_PACIENTE = `
     p.cpf,
     p.telefone,
     p.email,
+    p.nome_mae as "nomeMae",
     p.sexo,
     p.tipo_sanguineo as "tipoSanguineo",
     p.cns,
@@ -186,6 +190,7 @@ function mapearPaciente(linha: LinhaPaciente): Paciente {
     cpf: linha.cpf,
     telefone: linha.telefone,
     email: linha.email,
+    nomeMae: linha.nomeMae,
     sexo: linha.sexo,
     tipoSanguineo: linha.tipoSanguineo,
     cns: linha.cns,
@@ -374,11 +379,11 @@ export async function criarPaciente(
       `insert into paciente (
          id, usuario_id, nome, nascimento, cpf, telefone, email,
          sexo, tipo_sanguineo, cns, cep, logradouro, numero, complemento,
-         bairro, municipio, uf, foto_chave, origem, situacao, unidade_id
+         bairro, municipio, uf, foto_chave, origem, situacao, unidade_id, nome_mae
        ) values (
          $1, $2, $3, $4, $5, $6, $7,
          $8, $9, $10, $11, $12, $13, $14,
-         $15, $16, $17, null, 'equipe', 'ativo', $18
+         $15, $16, $17, null, 'equipe', 'ativo', $18, $19
        )`,
       [
         id,
@@ -399,6 +404,7 @@ export async function criarPaciente(
         corpo.municipio,
         corpo.uf,
         corpo.unidadeId,
+        corpo.nomeMae,
       ],
     );
 
@@ -459,6 +465,7 @@ export async function atualizarPaciente(
       cpf: string;
       telefone: string;
       email: string;
+      nome_mae: string | null;
       sexo: string | null;
       tipo_sanguineo: string | null;
       cns: string | null;
@@ -472,7 +479,7 @@ export async function atualizarPaciente(
       unidade_id: string | null;
     }>(
       `select id, usuario_id, nome, to_char(nascimento, 'YYYY-MM-DD') as nascimento,
-              cpf, telefone, email, sexo, tipo_sanguineo, cns, cep, logradouro,
+              cpf, telefone, email, nome_mae, sexo, tipo_sanguineo, cns, cep, logradouro,
               numero, complemento, bairro, municipio, uf, unidade_id
        from paciente where id = $1 for update`,
       [pedido.id],
@@ -499,7 +506,8 @@ export async function atualizarPaciente(
          bairro = $14,
          municipio = $15,
          uf = $16,
-         unidade_id = $17
+         unidade_id = $17,
+         nome_mae = $18
        where id = $1`,
       [
         pedido.id,
@@ -519,6 +527,7 @@ export async function atualizarPaciente(
         corpo.municipio,
         corpo.uf,
         corpo.unidadeId,
+        corpo.nomeMae,
       ],
     );
 
@@ -528,6 +537,7 @@ export async function atualizarPaciente(
       ["cpf", atual.cpf, corpo.cpf],
       ["telefone", atual.telefone, corpo.telefone],
       ["email", atual.email, corpo.email],
+      ["nome_mae", atual.nome_mae, corpo.nomeMae],
       ["sexo", atual.sexo, corpo.sexo],
       ["tipo_sanguineo", atual.tipo_sanguineo, corpo.tipoSanguineo],
       ["cns", atual.cns, corpo.cns],

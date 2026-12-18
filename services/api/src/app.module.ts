@@ -14,6 +14,7 @@ import { ProfissionaisController } from "./profissionais/profissionais.controlle
 import { ARQUIVOS_PACIENTE, type PortasArquivo as PortasArquivoPaciente } from "./pacientes/paciente.arquivos.ts";
 import { PacienteController } from "./pacientes/paciente.controller.ts";
 import { SessaoController } from "./sessao/sessao.controller.ts";
+import { RecuperacaoSenhaController } from "./senha/recuperacao.controller.ts";
 
 @Module({})
 export class AppModule {
@@ -37,6 +38,7 @@ export class AppModule {
         EuController,
         CadastroEuController,
         SessaoController,
+        RecuperacaoSenhaController,
       ],
       providers: [
         { provide: POOL, useValue: opcoes.pool },

@@ -77,6 +77,7 @@ export const corpoPaciente = z.object({
     .max(160, "E-mail aceita no máximo 160 caracteres.")
     .email("E-mail inválido.")
     .transform((v) => v.toLowerCase()),
+  nomeMae: textoOpcional("Nome da mãe", 160),
   sexo: z.preprocess(
     (valor) => (valor === undefined || valor === null || String(valor).trim() === "" ? null : String(valor).trim()),
     z.enum(["feminino", "masculino", "outro"], { invalid_type_error: "Sexo inválido." }).nullable(),
@@ -180,6 +181,7 @@ export type Paciente = {
   cpf: string;
   telefone: string;
   email: string;
+  nomeMae: string | null;
   sexo: "feminino" | "masculino" | "outro" | null;
   tipoSanguineo: string | null;
   cns: string | null;
