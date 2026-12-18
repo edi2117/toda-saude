@@ -1,8 +1,15 @@
 import type { Pool } from "pg";
 import { ErroHttp } from "./erro.ts";
-import type { PortasAutenticacao, IdentidadeToken } from "./portas.ts";
+import type { PortasAutenticacao } from "./portas.ts";
 import { tokenDoBearer, resolverIdentidade } from "./guard.ts";
 import type { Perfil } from "./perfil-mapper.ts";
+import {
+  type CanActivate,
+  type ExecutionContext,
+  HttpException,
+  Inject,
+  Injectable,
+} from "@nestjs/common";
 
 export type Dependencias = {
   pool: Pool;
@@ -49,6 +56,32 @@ export async function exigirAdminOuGestor(
   }
 
   return { usuarioId: row.id, perfil };
+}
+
+@Injectable()
+export class AdminGestorGuard implements CanActivate {
+  constructor(
+    @Inject("todasaude.pool") private readonly pool: Pool,
+    @Inject("todasaude.portas") private readonly portas: PortasAutenticacao,
+  ) {}
+
+  async canActivate(contexto: ExecutionContext): Promise<boolean> {
+    const pedido = contexto
+      .switchToHttp()
+      .getRequest<{ headers: { authorization?: string } }>();
+    try {
+      await exigirAdminOuGestor(
+        pedido.headers.authorization,
+        { pool: this.pool, portas: this.portas },
+      );
+      return true;
+    } catch (erro) {
+      if (erro instanceof ErroHttp) {
+        throw new HttpException({ mensagem: erro.message }, erro.status);
+      }
+      throw erro;
+    }
+  }
 }
 
 export async function verificarPermissaoCriar(
