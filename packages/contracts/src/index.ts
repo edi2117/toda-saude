@@ -3,6 +3,20 @@ export const servicosCompartilhados = ["postgres", "redis", "kafka", "minio"] as
 export { corpoSessao } from "./cadastro.ts";
 export { corpoProfissional } from "./profissional.ts";
 export type { CorpoProfissional } from "./profissional.ts";
+export { corpoProfissionalNovo } from "./cadastro-paciente.ts";
+export type { CorpoProfissionalNovo } from "./cadastro-paciente.ts";
+export {
+  corpoUsuarioComum,
+  corpoUsuarioPaciente,
+  corpoUsuarioProfissional,
+  corpoUsuarioGestao,
+  corpoUsuario,
+} from "./usuarios.ts";
+export type {
+  CorpoUsuario,
+  UsuarioLista,
+  RespostaCriarUsuario,
+} from "./usuarios.ts";
 export { corpoCampanha } from "./campanha.ts";
 export type { CorpoCampanha } from "./campanha.ts";
 export { corpoUnidade } from "./unidade.ts";
