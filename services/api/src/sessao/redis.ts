@@ -120,3 +120,16 @@ export async function apagarChave(chave: string): Promise<void> {
     // a chave expira sozinha pelo TTL
   }
 }
+
+export async function invalidateUserSessions(usuarioId: string): Promise<void> {
+  try {
+    const db = await redis();
+    const key = `usuario:${usuarioId}:sessoes`;
+    const sessoes = await db.sMembers(key);
+    for (const sessaoId of sessoes) {
+      await db.del(`sessao:${sessaoId}`);
+    }
+    await db.del(key);
+  } catch {
+  }
+}
