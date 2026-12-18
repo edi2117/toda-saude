@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { entrar, sair } from "@todasaude/api-client";
+import { limparDadosLocais } from "../offline/db";
 
 const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4010";
 
@@ -54,6 +55,7 @@ export default function Entrar() {
         setErro("Esta entrada é só para pacientes.");
         return;
       }
+      await limparDadosLocais().catch(() => undefined);
       router.replace("/");
       router.refresh();
     } catch {
