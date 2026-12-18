@@ -76,3 +76,17 @@ export async function lerSessao(id: string): Promise<SessaoGravada | null> {
     return null;
   }
 }
+
+export async function removerSessao(id: string): Promise<void> {
+  try {
+    const db = await redis();
+    const valor = await db.get(`sessao:${id}`);
+    await db.del(`sessao:${id}`);
+    if (valor) {
+      const sessao = JSON.parse(valor) as SessaoGravada;
+      await db.sRem(`usuario:${sessao.usuarioId}:sessoes`, id).catch(() => undefined);
+    }
+  } catch {
+    // sem sessão no Redis, o cookie expirado já basta para o cliente
+  }
+}
