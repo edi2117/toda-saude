@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { listarProfissionais, type ResumoProfissional } from "@todasaude/api-client";
+import { baixarFotoProfissional, listarProfissionais, type ResumoProfissional } from "@todasaude/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardFooter } from "@/components/ui/card";
@@ -11,7 +11,7 @@ import { esquecerToken } from "./sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "./acesso";
 import { rotuloSituacao } from "./formulario";
 
-const COLUNAS = ["Nome", "E-mail", "CBO", "Papel", "Conselho", "Unidade", "Situação"] as const;
+const COLUNAS = ["Foto", "Nome", "E-mail", "CBO", "Papel", "Conselho", "Unidade", "Situação"] as const;
 const TAMANHO_PAGINA = 20;
 
 const controle = {
@@ -28,6 +28,52 @@ function varianteSituacao(situacao: string) {
   if (situacao === "ativo") return "success" as const;
   if (situacao === "convite_pendente") return "info" as const;
   return "default" as const;
+}
+
+function Avatar({ id, nome, temFoto, token }: { id: string; nome: string; temFoto: boolean; token: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!temFoto) {
+      setUrl(null);
+      return;
+    }
+    let ativo = true;
+    let criada: string | null = null;
+    void baixarFotoProfissional(urlDaApiPublica(), token, id).then((resposta) => {
+      if (!ativo || !resposta.ok) return;
+      criada = URL.createObjectURL(resposta.corpo);
+      setUrl(criada);
+    });
+    return () => {
+      ativo = false;
+      if (criada) URL.revokeObjectURL(criada);
+    };
+  }, [id, temFoto, token]);
+
+  const tamanho = { width: 40, height: 40, borderRadius: "50%" } as const;
+  if (url) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={url} alt={`Foto de ${nome}`} width={40} height={40} style={{ ...tamanho, objectFit: "cover", display: "block" }} />;
+  }
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  const iniciais = ((partes[0]?.[0] ?? "?") + (partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? "") : "")).toUpperCase();
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        ...tamanho,
+        display: "grid",
+        placeItems: "center",
+        background: "#ccfbf1",
+        color: "#0f766e",
+        fontSize: 14,
+        fontWeight: 700,
+      }}
+    >
+      {iniciais}
+    </span>
+  );
 }
 
 export default function PaginaProfissionais() {
@@ -159,6 +205,9 @@ export default function PaginaProfissionais() {
               ) : (
                 fatia.map((ficha) => (
                   <TableRow key={ficha.id}>
+                    <TableCell>
+                      <Avatar id={ficha.id} nome={ficha.nome} temFoto={ficha.temFoto} token={sessao.token} />
+                    </TableCell>
                     <TableCell>
                       <Link
                         href={`/cadastros/profissionais/${ficha.id}`}

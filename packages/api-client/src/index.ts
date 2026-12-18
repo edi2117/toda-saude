@@ -7,12 +7,15 @@ export function urlDaApi(base: string, caminho: string) {
 
 export {
   atualizarProfissional,
+  baixarFotoProfissional,
   criarProfissional,
   emitirSenhaTemporaria,
+  enviarFotoProfissional,
   listarCbos,
   listarProfissionais,
   obterCbo,
   obterProfissional,
+  removerFotoProfissional,
 } from "./profissionais";
 export type {
   CboDerivado,
@@ -23,5 +26,42 @@ export type {
   Resposta,
 } from "./profissionais";
 
-export { criarCampanha, listarCampanhas } from "./campanhas";
+export { baixarImagemCampanha, criarCampanha, listarCampanhas } from "./campanhas";
 export type { Campanha } from "./campanhas";
+
+export {
+  criarUnidade,
+  listarUnidades,
+  obterUnidade,
+  atualizarUnidade,
+} from "./unidades";
+export type { Unidade } from "./unidades";
+
+export {
+  alterarSituacaoPaciente,
+  atualizarPaciente,
+  baixarFotoPaciente,
+  criarPaciente,
+  emitirSenhaTemporariaPaciente,
+  enviarFotoPaciente,
+  listarPacientes,
+  obterMeuProntuario,
+  obterPaciente,
+  obterProntuarioPaciente,
+  removerFotoPaciente,
+  salvarConvenioPaciente,
+  semearMeuProntuario,
+  semearProntuarioPaciente,
+} from "./pacientes";
+export type {
+  AlergiaPaciente,
+  ConvenioPaciente,
+  CorpoPacienteCliente,
+  HistoricoFamiliarPaciente,
+  MedicamentoPaciente,
+  Paciente,
+  ProcedimentoPaciente,
+  ProntuarioPaciente,
+  RegistroClinicoPaciente,
+  SinalVitalPaciente,
+} from "./pacientes";

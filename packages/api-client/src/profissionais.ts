@@ -13,6 +13,7 @@ export type ResumoProfissional = {
   equipe: string;
   microarea: string;
   situacao: string;
+  temFoto: boolean;
 };
 
 export type FichaProfissional = ResumoProfissional & {
@@ -148,4 +149,70 @@ export function listarCbos(base: string, token: string) {
 
 export function obterCbo(base: string, token: string, codigo: string) {
   return pedir<CboDerivado>(base, `/cbos/${encodeURIComponent(codigo)}`, token);
+}
+
+function mensagemDaFalha(json: unknown) {
+  return json && typeof json === "object" && "mensagem" in json && typeof json.mensagem === "string"
+    ? json.mensagem
+    : "A API ainda não respondeu.";
+}
+
+export async function enviarFotoProfissional(
+  base: string,
+  token: string,
+  id: string,
+  arquivo: File,
+): Promise<Resposta<FichaProfissional>> {
+  const formulario = new FormData();
+  formulario.set("foto", arquivo);
+  let resposta: Response;
+  try {
+    resposta = await fetch(urlDaApi(base, `/profissionais/${encodeURIComponent(id)}/foto`), {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: formulario,
+    });
+  } catch {
+    return { ok: false, status: 0, mensagem: "A API ainda não respondeu." };
+  }
+  let json: unknown = null;
+  try {
+    const texto = await resposta.text();
+    json = texto ? (JSON.parse(texto) as unknown) : null;
+  } catch {
+    return { ok: false, status: resposta.status, mensagem: "A API ainda não respondeu." };
+  }
+  if (!resposta.ok) return { ok: false, status: resposta.status, mensagem: mensagemDaFalha(json) };
+  return { ok: true, status: resposta.status, corpo: json as FichaProfissional };
+}
+
+export async function baixarFotoProfissional(
+  base: string,
+  token: string,
+  id: string,
+): Promise<Resposta<Blob>> {
+  let resposta: Response;
+  try {
+    resposta = await fetch(urlDaApi(base, `/profissionais/${encodeURIComponent(id)}/foto`), {
+      headers: { authorization: `Bearer ${token}` },
+    });
+  } catch {
+    return { ok: false, status: 0, mensagem: "A API ainda não respondeu." };
+  }
+  if (!resposta.ok) {
+    let json: unknown = null;
+    try {
+      json = await resposta.json();
+    } catch {
+      // corpo que não é JSON mantém a mensagem padrão
+    }
+    return { ok: false, status: resposta.status, mensagem: mensagemDaFalha(json) };
+  }
+  return { ok: true, status: resposta.status, corpo: await resposta.blob() };
+}
+
+export function removerFotoProfissional(base: string, token: string, id: string) {
+  return pedir<FichaProfissional>(base, `/profissionais/${encodeURIComponent(id)}/foto`, token, {
+    method: "DELETE",
+  });
 }

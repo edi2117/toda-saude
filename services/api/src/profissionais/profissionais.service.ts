@@ -19,6 +19,7 @@ export type Resumo = {
   equipe: string;
   microarea: string;
   situacao: string;
+  temFoto: boolean;
 };
 
 export type Ficha = Resumo & {
@@ -81,13 +82,15 @@ type Linha = {
   cnpj: string | null;
   tipo_vinculo: string | null;
   carga_horaria: number | null;
+  tem_foto?: boolean;
 };
 
 type Mudanca = { campo: string; anterior: string | null; novo: string | null };
 
 const RESUMO = `
   select p.id, u.nome, u.email, p.cbo, p.papel, p.conselho, p.numero_conselho,
-         p.uf_conselho, p.unidade, p.equipe, p.microarea, u.situacao
+         p.uf_conselho, p.unidade, p.equipe, p.microarea, u.situacao,
+         p.foto_chave is not null as tem_foto
   from profissional p
   join usuario u on u.id = p.usuario_id
 `;
@@ -99,7 +102,8 @@ const FICHA = `
          p.cpf, p.cns, to_char(p.nascimento, 'YYYY-MM-DD') as nascimento,
          p.sexo, p.cor, p.etnia, p.naturalidade, p.nacionalidade, p.escolaridade,
          p.telefone, p.cep, p.logradouro, p.numero, p.complemento, p.bairro, p.municipio, p.uf,
-         p.cnes, p.cnpj, p.tipo_vinculo, p.carga_horaria
+         p.cnes, p.cnpj, p.tipo_vinculo, p.carga_horaria,
+         p.foto_chave is not null as tem_foto
   from profissional p
   join usuario u on u.id = p.usuario_id
 `;
@@ -185,24 +189,28 @@ export async function atualizarProfissional(
     if (repetido.rows[0]) {
       throw new ErroHttp(409, `E-mail já cadastrado como ${repetido.rows[0].tipo}.`);
     }
-    const conselho = await cliente.query(
-      `select id from profissional
-       where conselho = $1 and uf_conselho = $2 and numero_conselho = $3 and id <> $4`,
-      [derivado.conselho, corpo.ufConselho, corpo.numeroConselho, pedido.id],
-    );
-    if ((conselho.rowCount ?? 0) > 0) {
-      throw new ErroHttp(409, "Número de conselho já cadastrado.");
+    if (corpo.numeroConselho !== "") {
+      const conselho = await cliente.query(
+        `select id from profissional
+         where conselho = $1 and uf_conselho = $2 and numero_conselho = $3 and id <> $4`,
+        [derivado.conselho, corpo.ufConselho, corpo.numeroConselho, pedido.id],
+      );
+      if ((conselho.rowCount ?? 0) > 0) {
+        throw new ErroHttp(409, "Número de conselho já cadastrado.");
+      }
     }
     const cpfRepetido = await cliente.query(
       "select id from profissional where cpf = $1 and id <> $2",
       [corpo.cpf, pedido.id],
     );
     if ((cpfRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CPF já cadastrado.");
-    const cnsRepetido = await cliente.query(
-      "select id from profissional where cns = $1 and id <> $2",
-      [corpo.cns, pedido.id],
-    );
-    if ((cnsRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CNS já cadastrado.");
+    if (corpo.cns !== "") {
+      const cnsRepetido = await cliente.query(
+        "select id from profissional where cns = $1 and id <> $2",
+        [corpo.cns, pedido.id],
+      );
+      if ((cnsRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CNS já cadastrado.");
+    }
 
     await cliente.query("update usuario set nome = $1, email = $2 where id = $3", [
       corpo.nome,
@@ -228,25 +236,25 @@ export async function atualizarProfissional(
         corpo.equipe,
         corpo.microarea,
         corpo.cpf,
-        corpo.cns,
+        corpo.cns === "" ? null : corpo.cns,
         corpo.nascimento,
         corpo.sexo,
-        corpo.cor,
+        corpo.cor === "" ? null : corpo.cor,
         corpo.etnia,
         corpo.naturalidade,
         corpo.nacionalidade,
-        corpo.escolaridade,
+        corpo.escolaridade === "" ? null : corpo.escolaridade,
         corpo.telefone,
-        corpo.cep,
+        corpo.cep === "" ? null : corpo.cep,
         corpo.logradouro,
         corpo.numero,
         corpo.complemento,
         corpo.bairro,
         corpo.municipio,
-        corpo.uf,
+        corpo.uf === "" ? null : corpo.uf,
         corpo.cnes === "" ? null : corpo.cnes,
         corpo.cnpj === "" ? null : corpo.cnpj,
-        corpo.tipoVinculo,
+        corpo.tipoVinculo === "" ? null : corpo.tipoVinculo,
         corpo.cargaHoraria,
         pedido.id,
       ],
@@ -267,7 +275,7 @@ export async function atualizarProfissional(
 
     await cliente.query("commit");
     mudancas = diferencas(linha, corpo, derivado, email);
-    ficha = fichaDeCorpo(linha.id, corpo, derivado, email, linha.situacao);
+    ficha = fichaDeCorpo(linha.id, corpo, derivado, email, linha.situacao, linha.tem_foto === true);
   } catch (erro) {
     try {
       await cliente.query("rollback");
@@ -331,6 +339,7 @@ function resumoDe(linha: Linha): Resumo {
     equipe: linha.equipe,
     microarea: linha.microarea,
     situacao: linha.situacao,
+    temFoto: linha.tem_foto === true,
   };
 }
 
@@ -376,23 +385,23 @@ function diferencas(linha: Linha, corpo: Corpo, derivado: { papel: string; conse
     ["microarea", linha.microarea, corpo.microarea],
     ["nascimento", linha.nascimento, corpo.nascimento],
     ["sexo", linha.sexo, corpo.sexo],
-    ["cor", linha.cor, corpo.cor],
+    ["cor", linha.cor, corpo.cor === "" ? null : corpo.cor],
     ["etnia", linha.etnia, corpo.etnia],
     ["naturalidade", linha.naturalidade, corpo.naturalidade],
     ["nacionalidade", linha.nacionalidade, corpo.nacionalidade],
-    ["escolaridade", linha.escolaridade, corpo.escolaridade],
+    ["escolaridade", linha.escolaridade, corpo.escolaridade === "" ? null : corpo.escolaridade],
     ["telefone", linha.telefone, corpo.telefone],
-    ["cep", linha.cep, corpo.cep],
+    ["cep", linha.cep, corpo.cep === "" ? null : corpo.cep],
     ["logradouro", linha.logradouro, corpo.logradouro],
     ["numero", linha.numero, corpo.numero],
     ["complemento", linha.complemento, corpo.complemento],
     ["bairro", linha.bairro, corpo.bairro],
     ["municipio", linha.municipio, corpo.municipio],
-    ["uf", linha.uf, corpo.uf],
+    ["uf", linha.uf, corpo.uf === "" ? null : corpo.uf],
     ["cnes", linha.cnes, corpo.cnes === "" ? null : corpo.cnes],
     ["cnpj", linha.cnpj, corpo.cnpj === "" ? null : corpo.cnpj],
-    ["tipoVinculo", linha.tipo_vinculo, corpo.tipoVinculo],
-    ["cargaHoraria", cargaAnterior, String(corpo.cargaHoraria)],
+    ["tipoVinculo", linha.tipo_vinculo, corpo.tipoVinculo === "" ? null : corpo.tipoVinculo],
+    ["cargaHoraria", cargaAnterior, corpo.cargaHoraria === null ? null : String(corpo.cargaHoraria)],
   ];
   return pares.flatMap(([campo, anterior, novo]) => (anterior === novo ? [] : [{ campo, anterior, novo }]));
 }
@@ -404,7 +413,7 @@ function mensagemDaRestricao(nome: string | undefined): string | undefined {
   return undefined;
 }
 
-async function gravarAuditoria(
+export async function gravarAuditoria(
   pool: Pool,
   autorId: string,
   fichaId: string,

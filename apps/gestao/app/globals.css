@@ -253,11 +253,10 @@ button,
 
 .desk {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   width: 100%;
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 36px 24px 24px;
+  padding: 28px clamp(20px, 2.5vw, 40px) 24px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -266,6 +265,8 @@ button,
 .panel {
   flex: 1;
   min-height: 0;
+  width: 100%;
+  max-width: 1040px;
   overflow: auto;
   scrollbar-gutter: stable;
   background: white;

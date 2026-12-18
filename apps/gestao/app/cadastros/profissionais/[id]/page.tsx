@@ -1,17 +1,21 @@
 "use client";
 
-import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import {
   atualizarProfissional,
+  baixarFotoProfissional,
+  enviarFotoProfissional,
   listarCbos,
   obterProfissional,
+  removerFotoProfissional,
   type CboItem,
   type CorpoProfissional,
   type FichaProfissional,
 } from "@todasaude/api-client";
 import { esquecerToken } from "../sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "../acesso";
+import { AvisoSalvo, pausarSalvo } from "../aviso";
 import { corpoVazio, FormularioProfissional } from "../formulario";
 
 function textoOuVazio(valor: string | null) {
@@ -53,6 +57,7 @@ function valorDaFicha(ficha: FichaProfissional): CorpoProfissional {
 }
 
 export default function EditarProfissional() {
+  const roteador = useRouter();
   const parametros = useParams<{ id: string }>();
   const id = parametros.id;
   const { sessao } = useSessao();
@@ -62,6 +67,41 @@ export default function EditarProfissional() {
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
   const [pronta, setPronta] = useState(false);
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [fotoUrl, setFotoUrl] = useState<string | null>(null);
+  const [removendo, setRemovendo] = useState(false);
+  const [salvo, setSalvo] = useState(false);
+  const seguindo = useRef(false);
+  const vivo = useRef(true);
+
+  useEffect(() => {
+    vivo.current = true;
+    return () => {
+      vivo.current = false;
+    };
+  }, []);
+
+  function mostrarFoto(url: string | null) {
+    setFotoUrl((anterior) => {
+      if (anterior) URL.revokeObjectURL(anterior);
+      return url;
+    });
+  }
+
+  async function carregarFoto(token: string) {
+    const resposta = await baixarFotoProfissional(urlDaApiPublica(), token, id);
+    mostrarFoto(resposta.ok ? URL.createObjectURL(resposta.corpo) : null);
+  }
+
+  useEffect(
+    () => () => {
+      setFotoUrl((anterior) => {
+        if (anterior) URL.revokeObjectURL(anterior);
+        return null;
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     if (sessao.estado !== "token") return;
@@ -85,27 +125,66 @@ export default function EditarProfissional() {
       setValor(valorDaFicha(ficha.corpo));
       setSituacao(ficha.corpo.situacao);
       setPronta(true);
+      if (ficha.corpo.temFoto) void carregarFoto(sessao.token);
     });
     return () => {
       ativo = false;
     };
   }, [sessao, id]);
 
-  async function salvar() {
-    if (sessao.estado !== "token") return;
+  async function removerFoto() {
+    if (sessao.estado !== "token" || seguindo.current) return;
+    seguindo.current = true;
+    setRemovendo(true);
     setErro(null);
-    const resposta = await atualizarProfissional(urlDaApiPublica(), sessao.token, id, valor);
-    if (!resposta.ok) {
-      if (resposta.status === 401) {
-        esquecerToken();
-        setErro("Sessão inválida.");
+    try {
+      const resposta = await removerFotoProfissional(urlDaApiPublica(), sessao.token, id);
+      if (!resposta.ok) {
+        if (resposta.status === 401) {
+          esquecerToken();
+          setErro("Sessão inválida.");
+        } else if (resposta.status === 403) setNegado(true);
+        else setErro(resposta.mensagem);
+        return;
       }
-      else if (resposta.status === 403) setNegado(true);
-      else setErro(resposta.mensagem);
-      return;
+      mostrarFoto(null);
+    } finally {
+      setRemovendo(false);
+      seguindo.current = false;
     }
-    setSituacao(resposta.corpo.situacao);
-    setValor(valorDaFicha(resposta.corpo));
+  }
+
+  async function salvar() {
+    if (sessao.estado !== "token" || seguindo.current) return;
+    seguindo.current = true;
+    setErro(null);
+    try {
+      const resposta = await atualizarProfissional(urlDaApiPublica(), sessao.token, id, valor);
+      if (!resposta.ok) {
+        if (resposta.status === 401) {
+          esquecerToken();
+          setErro("Sessão inválida.");
+        } else if (resposta.status === 403) setNegado(true);
+        else setErro(resposta.mensagem);
+        return;
+      }
+      setSituacao(resposta.corpo.situacao);
+      setValor(valorDaFicha(resposta.corpo));
+      if (arquivo) {
+        const foto = await enviarFotoProfissional(urlDaApiPublica(), sessao.token, id, arquivo);
+        if (!foto.ok) {
+          setErro(`Dados salvos, mas a foto não foi enviada: ${foto.mensagem}`);
+          return;
+        }
+        setArquivo(null);
+        await carregarFoto(sessao.token);
+      }
+      setSalvo(true);
+      await pausarSalvo();
+      if (vivo.current) roteador.push("/cadastros/profissionais");
+    } finally {
+      seguindo.current = false;
+    }
   }
 
   if (sessao.estado === "falha") return <p>Sessão inválida.</p>;
@@ -121,6 +200,7 @@ export default function EditarProfissional() {
         <h1>{valor.nome}</h1>
       </div>
       <div className="panel">
+        {salvo ? <AvisoSalvo /> : null}
         <FormularioProfissional
           valor={valor}
           cbos={cbos}
@@ -129,6 +209,7 @@ export default function EditarProfissional() {
           aoMudar={setValor}
           aoSalvar={() => void salvar()}
           textoSalvar="Salvar"
+          foto={{ url: fotoUrl, arquivo, aoEscolher: setArquivo, aoRemover: () => void removerFoto(), removendo }}
         />
       </div>
     </>

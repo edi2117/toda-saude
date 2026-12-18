@@ -112,6 +112,39 @@ export async function listarCampanhas(
   return resultado.rows;
 }
 
+const TIPOS_DE_IMAGEM: Record<string, string> = {
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function lerImagemCampanha(
+  pedido: { autorizacao?: string; id: string },
+  deps: DependenciasCampanha,
+): Promise<{ bytes: Buffer; tipo: string }> {
+  await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  if (!UUID.test(pedido.id)) throw new ErroHttp(404, "Campanha não encontrada.");
+  const linha = await deps.pool.query<{ chave: string | null }>(
+    "select imagem_chave as chave from campanha where id = $1",
+    [pedido.id],
+  );
+  if (linha.rowCount === 0) throw new ErroHttp(404, "Campanha não encontrada.");
+  const chave = linha.rows[0]?.chave ?? null;
+  if (chave === null) throw new ErroHttp(404, "A campanha não tem imagem.");
+  const tipo = TIPOS_DE_IMAGEM[chave.split(".").pop()?.toLowerCase() ?? ""];
+  if (!tipo) throw new ErroHttp(503, "Não foi possível carregar a imagem.");
+  let objeto: { bytes: Buffer } | null;
+  try {
+    objeto = await deps.arquivos.ler({ chave });
+  } catch (erro) {
+    Logger.error(`campanha ${pedido.id}: falha ao ler imagem ${chave}: ${resumirErro(erro)}`);
+    throw new ErroHttp(503, "Não foi possível carregar a imagem.");
+  }
+  if (objeto === null) throw new ErroHttp(404, "A imagem da campanha não foi encontrada.");
+  return { bytes: objeto.bytes, tipo };
+}
+
 export async function criarCampanha(
   pedido: { autorizacao?: string; corpo: unknown; imagem?: ArquivoRecebido },
   deps: DependenciasCampanha,
