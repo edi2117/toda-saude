@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { clienteIdOpcional } from "./cliente.ts";
 import { texto } from "./profissional.ts";
 
 export const corpoUnidade = z.object({
@@ -24,6 +25,12 @@ export const corpoUnidade = z.object({
 });
 
 export type CorpoUnidade = z.infer<typeof corpoUnidade>;
+
+export const corpoUnidadeCriacao = corpoUnidade.extend({
+  clienteId: clienteIdOpcional,
+});
+
+export type CorpoUnidadeCriacao = z.infer<typeof corpoUnidadeCriacao>;
 
 export type Unidade = {
   id: string;

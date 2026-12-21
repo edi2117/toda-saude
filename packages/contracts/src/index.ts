@@ -1,8 +1,10 @@
 export const servicosCompartilhados = ["postgres", "redis", "kafka", "minio"] as const;
 
 export { corpoSessao } from "./cadastro.ts";
-export { corpoProfissional } from "./profissional.ts";
-export type { CorpoProfissional } from "./profissional.ts";
+export { corpoCliente, clienteIdOpcional } from "./cliente.ts";
+export type { CorpoCliente } from "./cliente.ts";
+export { corpoProfissional, corpoProfissionalCriacao } from "./profissional.ts";
+export type { CorpoProfissional, CorpoProfissionalCriacao } from "./profissional.ts";
 export { corpoProfissionalNovo } from "./cadastro-paciente.ts";
 export type { CorpoProfissionalNovo } from "./cadastro-paciente.ts";
 export {
@@ -11,19 +13,22 @@ export {
   corpoUsuarioProfissional,
   corpoUsuarioGestao,
   corpoUsuario,
+  corpoUsuarioCriacao,
 } from "./usuarios.ts";
 export type {
   CorpoUsuario,
+  CorpoUsuarioCriacao,
   UsuarioLista,
   RespostaCriarUsuario,
 } from "./usuarios.ts";
-export { corpoCampanha } from "./campanha.ts";
-export type { CorpoCampanha } from "./campanha.ts";
-export { corpoUnidade } from "./unidade.ts";
-export type { CorpoUnidade } from "./unidade.ts";
+export { corpoCampanha, corpoCampanhaCriacao } from "./campanha.ts";
+export type { CorpoCampanha, CorpoCampanhaCriacao } from "./campanha.ts";
+export { corpoUnidade, corpoUnidadeCriacao } from "./unidade.ts";
+export type { CorpoUnidade, CorpoUnidadeCriacao } from "./unidade.ts";
 export {
   corpoConvenioPaciente,
   corpoPaciente,
+  corpoPacienteCriacao,
   corpoSituacaoPaciente,
   cpfValidoPaciente,
 } from "./paciente.ts";
@@ -32,6 +37,7 @@ export type {
   ConvenioPaciente,
   CorpoConvenioPaciente,
   CorpoPaciente,
+  CorpoPacienteCriacao,
   CorpoSituacaoPaciente,
   HistoricoFamiliarPaciente,
   MedicamentoPaciente,

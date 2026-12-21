@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `packages/contracts/src/cliente.ts`, `packages/contracts/src/index.ts`, `packages/contracts/src/paciente.ts`, `packages/contracts/src/profissional.ts`, `packages/contracts/src/unidade.ts`, `packages/contracts/src/campanha.ts`, `packages/contracts/src/usuarios.ts`, `packages/contracts/src/cliente-id.spec.ts`

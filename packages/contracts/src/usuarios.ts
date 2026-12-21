@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { clienteIdOpcional } from "./cliente.ts";
 import { texto } from "./profissional.ts";
 
 export const corpoUsuarioComum = z.object({
@@ -97,6 +98,14 @@ export const corpoUsuario = z.discriminatedUnion("perfil", [
 ]);
 
 export type CorpoUsuario = z.infer<typeof corpoUsuario>;
+
+export const corpoUsuarioCriacao = z.discriminatedUnion("perfil", [
+  corpoUsuarioPaciente.extend({ clienteId: clienteIdOpcional }),
+  corpoUsuarioProfissional.extend({ clienteId: clienteIdOpcional }),
+  corpoUsuarioGestao.extend({ clienteId: clienteIdOpcional }),
+]);
+
+export type CorpoUsuarioCriacao = z.infer<typeof corpoUsuarioCriacao>;
 
 export type UsuarioLista = {
   id: string;
