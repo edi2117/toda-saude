@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `packages/api-client/src/clientes.ts`, `packages/api-client/src/index.ts`
