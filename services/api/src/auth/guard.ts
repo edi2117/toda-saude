@@ -143,8 +143,8 @@ async function garantirAdministrador(
   const id = randomUUID();
   try {
     await pool.query(
-      `insert into usuario (id, conta_id, email, nome, tipo, situacao)
-       values ($1, $2, $3, $4, 'administrador', 'ativo')`,
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+       values ($1, $2, $3, $4, 'administrador', 'ativo', 'admin', null)`,
       [id, sub, email, nome],
     );
     return id;
@@ -172,6 +172,12 @@ function idDeAdministradorAtivo(usuario: { id: string; situacao: string }): stri
     throw new ErroHttp(403, "Esta conta está inativa.");
   }
   return usuario.id;
+}
+
+export function recusarClienteIdNaAlteracao(corpo: unknown): void {
+  if (corpo !== null && typeof corpo === "object" && Object.hasOwn(corpo, "clienteId")) {
+    throw new ErroHttp(400, "Cliente não muda neste cadastro.");
+  }
 }
 
 function ehUnico(erro: unknown): erro is { code: string; constraint?: string } {

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
 import type { Dependencias } from "../auth/guard.ts";
-import { exigirGestao } from "../auth/guard.ts";
+import { exigirGestao, recusarClienteIdNaAlteracao } from "../auth/guard.ts";
 import { derivarCbo } from "./cbo.ts";
 import { fichaDeCorpo, senhaTemporaria, type Corpo, type EsquemaCorpo } from "./criar.ts";
 
@@ -162,6 +162,7 @@ export async function atualizarProfissional(
   esquema: EsquemaCorpo,
 ): Promise<Ficha> {
   const ator = await exigirGestao(pedido.autorizacao, deps);
+  recusarClienteIdNaAlteracao(pedido.corpo);
   const lido = esquema.safeParse(pedido.corpo);
   if (!lido.success) {
     throw new ErroHttp(400, lido.error.issues[0]?.message ?? "Preencha Nome.");

@@ -16,6 +16,7 @@ const api = (process.env.API_URL ?? "http://localhost:4010").replace(/\/$/, "");
 const autenticacao = (process.env.AUTENTICACAO_URL ?? "http://localhost:4020").replace(/\/$/, "");
 const login = process.env.SEMENTE_LOGIN ?? "gestao";
 const senha = process.env.SEMENTE_SENHA ?? "gestao";
+const CLIENTE_SEMENTE = "95c1e000-0000-4000-8000-000000000095";
 
 function crc32(buffer) {
   let crc = 0xffffffff;
@@ -282,6 +283,7 @@ async function main() {
     formulario.set("telefone", unidade.telefone);
     formulario.set("email", unidade.email);
     formulario.set("horarioDeFuncionamento", unidade.horarioDeFuncionamento);
+    formulario.set("clienteId", CLIENTE_SEMENTE);
     if (unidade.responsavel) formulario.set("responsavel", unidade.responsavel);
     if (unidade.comFoto) {
       formulario.set("imagem", new Blob([png(...unidade.cores)], { type: "image/png" }), "fachada.png");

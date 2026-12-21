@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PayloadTooLargeException, BadRequestException } from "@nestjs/common";
 import { ErroHttp } from "../src/auth/erro.ts";
@@ -7,7 +7,8 @@ import type { IdentidadeToken, PortasAutenticacao } from "../src/auth/portas.ts"
 import { criarPool } from "../src/db/pool.ts";
 import { migrar } from "../src/db/migrate.ts";
 import type { PortasArquivo } from "../src/profissionais/arquivos.ts";
-import { carregarCorpoProfissional, criarProfissional } from "../src/profissionais/criar.ts";
+import { carregarCorpoProfissionalCriacao, criarProfissional } from "../src/profissionais/criar.ts";
+import { abrirBancoDescartavel } from "./banco-descartavel.ts";
 import { guardarFotoProfissional, lerFotoProfissional, mensagemDeFoto, removerFotoProfissional } from "../src/profissionais/foto.ts";
 import { listarProfissionais, obterProfissional } from "../src/profissionais/profissionais.service.ts";
 
@@ -47,10 +48,26 @@ const ficha = {
   cargaHoraria: 40,
 };
 
+const SEMENTE = "95c1e000-0000-4000-8000-000000000095";
+let banco: Awaited<ReturnType<typeof abrirBancoDescartavel>>;
+
 function urlDoTeste(): string {
-  const bruta = process.env.DATABASE_URL ?? "postgresql://todasaude:todasaude@postgres:5432/todasaude";
-  return bruta.replace("@postgres:", "@127.0.0.1:");
+  return banco.url;
 }
+
+before(async () => {
+  banco = await abrirBancoDescartavel("todasaude_fot96_");
+  const pool = criarPool(banco.url);
+  try {
+    await migrar(pool);
+  } finally {
+    await pool.end();
+  }
+});
+
+after(async () => {
+  if (banco) await banco.apagar();
+});
 
 function portas(): PortasAutenticacao {
   const tokens = new Map<string, IdentidadeToken>([
@@ -116,11 +133,15 @@ async function preparar() {
   const pool = criarPool(urlDoTeste());
   await migrar(pool);
   await limpar(pool);
-  const esquema = await carregarCorpoProfissional(
+  const esquema = await carregarCorpoProfissionalCriacao(
     fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
   );
   const deps = { pool, portas: portas() };
-  const criado = (await criarProfissional({ autorizacao: "Bearer gestao", corpo: ficha }, deps, esquema)) as {
+  const criado = (await criarProfissional(
+    { autorizacao: "Bearer gestao", corpo: { ...ficha, clienteId: SEMENTE } },
+    deps,
+    esquema,
+  )) as {
     id: string;
   };
   return { pool, deps, id: criado.id };

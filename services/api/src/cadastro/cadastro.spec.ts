@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { createServer as criarHttp, request as pedidoHttp } from "node:http";
 import type { Server } from "node:http";
 import { connect, createServer } from "node:net";
-import { after, test } from "node:test";
+import { after, before, test } from "node:test";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
@@ -13,11 +13,38 @@ import { corpoSessao } from "../../../../packages/contracts/src/cadastro.ts";
 import { urlDoBanco } from "../db/migrar.ts";
 import { migrar } from "../db/migrate.ts";
 import { criarPool } from "../db/pool.ts";
+import { abrirBancoDescartavel } from "../../test/banco-descartavel.ts";
 
 const raiz = fileURLToPath(new URL("../../../..", import.meta.url));
 const AUTENTICACAO = "http://127.0.0.1:4020";
 const CHAVE_INTERNA = "todasaude-dev";
-const BANCO = "postgresql://todasaude:todasaude@127.0.0.1:5432/todasaude";
+const BANCO_AUTENTICACAO = "postgresql://todasaude:todasaude@127.0.0.1:5432/todasaude";
+const SEMENTE = "95c1e000-0000-4000-8000-000000000095";
+const DDL_AUTENTICACAO_CONTA = `
+    create table if not exists autenticacao_conta (
+      id text primary key,
+      login text not null unique,
+      email text not null unique,
+      nome text not null,
+      senha_hash text not null,
+      papel text not null,
+      ativo boolean not null default true,
+      senha_temporaria boolean not null default false,
+      criado_em timestamptz not null default now()
+    )
+  `;
+
+let banco: Awaited<ReturnType<typeof abrirBancoDescartavel>>;
+const bancoDoServidor = process.env.DATABASE_URL;
+
+function urlDoTeste(): string {
+  return banco.url;
+}
+
+function apontarParaOServidor(): void {
+  if (bancoDoServidor === undefined) delete process.env.DATABASE_URL;
+  else process.env.DATABASE_URL = bancoDoServidor;
+}
 
 const usuarioId = "11111111-1111-4111-8111-111111111111";
 const pacienteId = "22222222-2222-4222-8222-222222222222";
@@ -35,19 +62,19 @@ test("setup insere usuario e paciente e le de volta", async () => {
     await client.query("DELETE FROM paciente WHERE id = $1", [pacienteId]);
     await client.query("DELETE FROM usuario WHERE id = $1", [usuarioId]);
     await client.query(
-      `INSERT INTO usuario (id, conta_id, email, nome, tipo, situacao)
-       VALUES ($1, $2, $3, $4, 'cidadao', 'ativo')`,
-      [usuarioId, "conta-task1", "task1-setup@todasaude.local", "Pessoa Task"],
+      `INSERT INTO usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+       VALUES ($1, $2, $3, $4, 'cidadao', 'ativo', 'paciente', $5)`,
+      [usuarioId, "conta-task1", "task1-setup@todasaude.local", "Pessoa Task", SEMENTE],
     );
     await client.query(
       `INSERT INTO paciente (
          id, usuario_id, nome, nascimento, cpf, telefone, email,
-         logradouro, numero, bairro, municipio, origem, situacao
+         logradouro, numero, bairro, municipio, origem, situacao, cliente_id
        ) VALUES (
          $1, $2, $3, '1990-01-02', '12345678901', '11999999999', $4,
-         'Rua A', '10', 'Centro', 'Cidade', 'autocadastro', 'ativo'
+         'Rua A', '10', 'Centro', 'Cidade', 'autocadastro', 'ativo', $5
        )`,
-      [pacienteId, usuarioId, "Pessoa Task", "task1-setup@todasaude.local"],
+      [pacienteId, usuarioId, "Pessoa Task", "task1-setup@todasaude.local", SEMENTE],
     );
     const lido = await client.query<{
       nome: string;
@@ -89,12 +116,38 @@ let subida: Promise<string> | undefined;
 let proxyHttp: Server | undefined;
 let stubHttp: Server | undefined;
 
-after(() => {
+before(async () => {
+  banco = await abrirBancoDescartavel("todasaude_cad96_");
+  process.env.DATABASE_URL = banco.url;
+  const pool = criarPool(banco.url);
+  try {
+    await migrar(pool);
+    await pool.query(DDL_AUTENTICACAO_CONTA);
+  } finally {
+    await pool.end();
+  }
+});
+
+after(async () => {
   for (const processo of processos) {
     processo.kill("SIGTERM");
   }
   proxyHttp?.close();
   stubHttp?.close();
+  await Promise.all(
+    processos.map(
+      (processo) =>
+        new Promise<void>((resolve) => {
+          if (processo.exitCode !== null || processo.signalCode !== null) {
+            resolve();
+            return;
+          }
+          processo.once("exit", () => resolve());
+        }),
+    ),
+  );
+  apontarParaOServidor();
+  if (banco) await banco.apagar();
 });
 
 function portaLivre(): Promise<number> {
@@ -217,7 +270,7 @@ async function iniciar(): Promise<string> {
     env: {
       ...process.env,
       PORT: String(porta),
-      DATABASE_URL: BANCO,
+      DATABASE_URL: urlDoTeste(),
       AUTENTICACAO_URL: urlProxy,
       REDIS_URL: "redis://127.0.0.1:6379",
     },
@@ -246,7 +299,7 @@ async function apiCom(env: Record<string, string>): Promise<string> {
     env: {
       ...process.env,
       PORT: String(porta),
-      DATABASE_URL: BANCO,
+      DATABASE_URL: urlDoTeste(),
       AUTENTICACAO_URL: AUTENTICACAO,
       REDIS_URL: "redis://127.0.0.1:6379",
       ...env,
@@ -294,7 +347,7 @@ async function postar(base: string, email: string, senha: string): Promise<{
 }
 
 async function apagarConta(login: string): Promise<void> {
-  const client = new Client({ connectionString: BANCO });
+  const client = new Client({ connectionString: BANCO_AUTENTICACAO });
   await client.connect();
   try {
     await client.query("DELETE FROM autenticacao_conta WHERE login = $1 OR email = $1", [login]);
@@ -319,10 +372,51 @@ async function criarConta(
     throw new Error(`criar conta ${criada.status}`);
   }
   if (opcoes?.ativo === false) {
-    const client = new Client({ connectionString: BANCO });
+    const client = new Client({ connectionString: BANCO_AUTENTICACAO });
     await client.connect();
     try {
       await client.query("UPDATE autenticacao_conta SET ativo = false WHERE login = $1", [email]);
+      const conta = await client.query<{
+        id: string;
+        login: string;
+        email: string;
+        nome: string;
+        senha_hash: string;
+        papel: string;
+        ativo: boolean;
+        senha_temporaria: boolean;
+        criado_em: Date;
+      }>(
+        `SELECT id, login, email, nome, senha_hash, papel, ativo, senha_temporaria, criado_em
+         FROM autenticacao_conta WHERE login = $1`,
+        [email],
+      );
+      const linha = conta.rows[0];
+      if (linha) {
+        const descartavel = new Client({ connectionString: urlDoTeste() });
+        await descartavel.connect();
+        try {
+          await descartavel.query(
+            `INSERT INTO autenticacao_conta
+               (id, login, email, nome, senha_hash, papel, ativo, senha_temporaria, criado_em)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             ON CONFLICT (id) DO UPDATE SET ativo = EXCLUDED.ativo`,
+            [
+              linha.id,
+              linha.login,
+              linha.email,
+              linha.nome,
+              linha.senha_hash,
+              linha.papel,
+              linha.ativo,
+              linha.senha_temporaria,
+              linha.criado_em,
+            ],
+          );
+        } finally {
+          await descartavel.end();
+        }
+      }
     } finally {
       await client.end();
     }
@@ -330,7 +424,7 @@ async function criarConta(
 }
 
 async function limparBanco(emails: string[], cpfs: string[], usuarios: string[], pacientes: string[]): Promise<void> {
-  const client = new Client({ connectionString: BANCO });
+  const client = new Client({ connectionString: urlDoTeste() });
   await client.connect();
   try {
     await client.query("DELETE FROM paciente WHERE id = ANY($1::uuid[]) OR email = ANY($2::text[]) OR cpf = ANY($3::text[])", [
@@ -355,22 +449,31 @@ async function inserirPessoa(opcoes: {
   pacienteSituacao?: "ativo" | "inativo";
   contaId: string;
 }): Promise<void> {
-  const client = new Client({ connectionString: BANCO });
+  const client = new Client({ connectionString: urlDoTeste() });
   await client.connect();
   try {
     await client.query(
-      `INSERT INTO usuario (id, conta_id, email, nome, tipo, situacao)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [opcoes.usuarioId, opcoes.contaId, opcoes.email, opcoes.nome, opcoes.tipo, opcoes.situacao ?? "ativo"],
+      `INSERT INTO usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        opcoes.usuarioId,
+        opcoes.contaId,
+        opcoes.email,
+        opcoes.nome,
+        opcoes.tipo,
+        opcoes.situacao ?? "ativo",
+        opcoes.tipo === "administrador" ? "admin" : opcoes.tipo === "profissional" ? "profissional" : "paciente",
+        opcoes.tipo === "administrador" ? null : SEMENTE,
+      ],
     );
     if (opcoes.pacienteId && opcoes.cpf) {
       await client.query(
         `INSERT INTO paciente (
            id, usuario_id, nome, nascimento, cpf, telefone, email,
-           logradouro, numero, bairro, municipio, origem, situacao
+           logradouro, numero, bairro, municipio, origem, situacao, cliente_id
          ) VALUES (
            $1, $2, $3, '1991-04-05', $4, '11988887777', $5,
-           'Rua B', '20', 'Centro', 'Cidade', 'autocadastro', $6
+           'Rua B', '20', 'Centro', 'Cidade', 'autocadastro', $6, $7
          )`,
         [
           opcoes.pacienteId,
@@ -379,6 +482,7 @@ async function inserirPessoa(opcoes: {
           opcoes.cpf,
           opcoes.email,
           opcoes.pacienteSituacao ?? "ativo",
+          SEMENTE,
         ],
       );
     }

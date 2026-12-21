@@ -19,7 +19,7 @@ export type Dependencias = {
 export async function exigirAdminOuGestor(
   autorizacao: string | undefined,
   deps: Dependencias,
-): Promise<{ usuarioId: string; perfil: Perfil }> {
+): Promise<{ usuarioId: string; perfil: Perfil; clienteId: string | null }> {
   const token = tokenDoBearer(autorizacao);
   if (!token) {
     throw new ErroHttp(401, "Sessão inválida.");
@@ -39,7 +39,8 @@ export async function exigirAdminOuGestor(
     id: string;
     perfil: string;
     situacao: string;
-  }>("select id, perfil, situacao from usuario where conta_id = $1", [identidade.sub]);
+    cliente_id: string | null;
+  }>("select id, perfil, situacao, cliente_id from usuario where conta_id = $1", [identidade.sub]);
 
   const row = usuario.rows[0];
   if (!row) {
@@ -55,7 +56,7 @@ export async function exigirAdminOuGestor(
     throw new ErroHttp(403, "Esta conta está inativa.");
   }
 
-  return { usuarioId: row.id, perfil };
+  return { usuarioId: row.id, perfil, clienteId: row.cliente_id };
 }
 
 @Injectable()

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { CorpoPacienteCliente, Unidade } from "@todasaude/api-client";
+import type { Cliente, CorpoPacienteCliente, Unidade } from "@todasaude/api-client";
 import { Button } from "@/components/ui/button";
 import { CardContent, CardFooter } from "@/components/ui/card";
 import { enderecoViaCep } from "../profissionais/cep";
@@ -108,6 +108,9 @@ export function FormularioPaciente({
   foto,
   mostrarCriarAcesso,
   cancelarHref,
+  clientes,
+  clienteId,
+  aoMudarCliente,
 }: {
   valor: ValoresPaciente;
   unidades: Unidade[];
@@ -119,6 +122,9 @@ export function FormularioPaciente({
   foto: FotoDoFormulario;
   mostrarCriarAcesso?: boolean;
   cancelarHref: string;
+  clientes?: Cliente[];
+  clienteId?: string;
+  aoMudarCliente?: (clienteId: string) => void;
 }) {
   const [previa, setPrevia] = useState<string | null>(null);
   const [erroFoto, setErroFoto] = useState<string | null>(null);
@@ -251,6 +257,23 @@ export function FormularioPaciente({
             </div>
           </div>
         </Campo>
+
+        {clientes ? (
+          <Campo rotulo="Cliente" obrigatorio cheio>
+            <select
+              className={CLASSE_CAMPO}
+              value={clienteId ?? ""}
+              onChange={(evento) => aoMudarCliente?.(evento.target.value)}
+            >
+              <option value="">Selecione</option>
+              {clientes.map((cliente) => (
+                <option key={cliente.id} value={cliente.id}>
+                  {cliente.nome}
+                </option>
+              ))}
+            </select>
+          </Campo>
+        ) : null}
 
         <Campo rotulo="Nome completo" obrigatorio cheio>
           <input

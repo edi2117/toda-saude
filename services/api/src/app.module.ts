@@ -4,6 +4,7 @@ import { POOL, PORTAS, type PortasAutenticacao } from "./auth/portas.ts";
 import { EuController as CadastroEuController } from "./cadastro/eu.controller.ts";
 import { ARQUIVOS_CAMPANHA, type PortasArquivo } from "./campanhas/arquivos.ts";
 import { CampanhasController } from "./campanhas/campanhas.controller.ts";
+import { ClientesController } from "./clientes/clientes.controller.ts";
 import { ARQUIVOS_UNIDADE } from "./unidades/unidade.arquivos.ts";
 import { UnidadeController } from "./unidades/unidade.controller.ts";
 import { EuController } from "./eu.controller.ts";
@@ -15,7 +16,7 @@ import { ARQUIVOS_PACIENTE, type PortasArquivo as PortasArquivoPaciente } from "
 import { PacienteController } from "./pacientes/paciente.controller.ts";
 import { SessaoController } from "./sessao/sessao.controller.ts";
 import { RecuperacaoSenhaController } from "./senha/recuperacao.controller.ts";
-import { ValidarController, createValidarController } from "./auth/validar.controller.ts";
+import { ValidarController } from "./auth/validar.controller.ts";
 import { UsuariosController } from "./usuarios/usuarios.controller.ts";
 
 @Module({})
@@ -36,6 +37,7 @@ export class AppModule {
         ProfissionaisController,
         PacienteController,
         CampanhasController,
+        ClientesController,
         UnidadeController,
         EuController,
         CadastroEuController,
@@ -51,12 +53,6 @@ export class AppModule {
         { provide: ARQUIVOS_UNIDADE, useValue: opcoes.arquivosUnidade },
         { provide: ARQUIVOS_PROFISSIONAL, useValue: opcoes.arquivosProfissional },
         { provide: ARQUIVOS_PACIENTE, useValue: opcoes.arquivosPaciente },
-        {
-          provide: ValidarController,
-          useFactory: (deps: { pool: Pool; portas: PortasAutenticacao }) =>
-            createValidarController(deps),
-          inject: [POOL, PORTAS],
-        },
       ],
     };
   }

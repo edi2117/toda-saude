@@ -5,12 +5,14 @@ import { after, before, test } from "node:test";
 import {
   corpoConvenioPaciente,
   corpoPaciente,
+  corpoPacienteCriacao,
   corpoSituacaoPaciente,
 } from "../../../packages/contracts/src/paciente.ts";
 import { ErroHttp } from "../src/auth/erro.ts";
 import type { IdentidadeToken, PortasAutenticacao } from "../src/auth/portas.ts";
 import { migrar } from "../src/db/migrate.ts";
 import { criarPool } from "../src/db/pool.ts";
+import { abrirBancoDescartavel } from "./banco-descartavel.ts";
 import type { PortasArquivo } from "../src/pacientes/paciente.arquivos.ts";
 import {
   guardarFotoPaciente,
@@ -33,18 +35,17 @@ import {
   salvarConvenioPaciente,
 } from "../src/pacientes/paciente.service.ts";
 
-const pool = criarPool(
-  (
-    process.env.DATABASE_URL ??
-    "postgresql://todasaude:todasaude@postgres:5432/todasaude"
-  ).replace("@postgres:", "@127.0.0.1:"),
-);
+const SEMENTE = "95c1e000-0000-4000-8000-000000000095";
+
+let banco: Awaited<ReturnType<typeof abrirBancoDescartavel>>;
+let pool: ReturnType<typeof criarPool>;
 
 const pacientesCriados: string[] = [];
 const usuariosCriados: string[] = [];
 
 const esquemas: EsquemasPaciente = {
   corpoPaciente,
+  corpoPacienteCriacao,
   corpoSituacaoPaciente,
   corpoConvenioPaciente,
 };
@@ -110,7 +111,12 @@ const portas: PortasAutenticacao = {
   },
 };
 
-const deps = { pool, portas };
+const deps = {
+  get pool() {
+    return pool;
+  },
+  portas,
+};
 const subGestao = `gestao-test-${randomUUID()}`;
 const emailGestao = `gestao.${randomUUID()}@teste.local`;
 
@@ -132,11 +138,14 @@ function corpoBase(semente: number, extras: Record<string, unknown> = {}) {
     bairro: "Bela Vista",
     municipio: "São Paulo",
     uf: "SP",
+    clienteId: SEMENTE,
     ...extras,
   };
 }
 
 before(async () => {
+  banco = await abrirBancoDescartavel("todasaude_pac96_");
+  pool = criarPool(banco.url);
   await migrar(pool);
   tokens.set("tok-gestao", {
     sub: subGestao,
@@ -175,6 +184,7 @@ after(async () => {
   }
   await pool.query("delete from usuario where conta_id = $1", [subGestao]);
   await pool.end();
+  if (banco) await banco.apagar();
 });
 
 test("cria paciente JSON, valida CPF e recusa duplicidade de CPF, e-mail e CNS", async () => {
@@ -333,12 +343,13 @@ test("edita paciente, emite senha temporária (cria ou reemite) e altera situaç
   pacientesCriados.push(criado.id);
   assert.equal(criado.usuarioId, null);
 
+  const { clienteId: _clienteDaCriacao, ...corpoDaAlteracao } = corpo;
   const editado = await atualizarPaciente(
     {
       autorizacao: "Bearer tok-gestao",
       id: criado.id,
       corpo: {
-        ...corpo,
+        ...corpoDaAlteracao,
         nome: "Ana Paula Costa Silva",
         logradouro: "Rua das Orquídeas",
         numero: "120",

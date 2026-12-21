@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { clienteIdOpcional } from "./cliente.ts";
 import { hojeSaoPaulo, texto } from "./profissional.ts";
 
 const UFS = [
@@ -129,6 +130,12 @@ export const corpoPaciente = z.object({
 });
 
 export type CorpoPaciente = z.infer<typeof corpoPaciente>;
+
+export const corpoPacienteCriacao = corpoPaciente.extend({
+  clienteId: clienteIdOpcional,
+});
+
+export type CorpoPacienteCriacao = z.infer<typeof corpoPacienteCriacao>;
 
 export const corpoSituacaoPaciente = z.object({
   situacao: z.enum(["ativo", "inativo"], {

@@ -24,6 +24,7 @@ import { UnidadeGuard } from "./unidade.guard.ts";
 import {
   type ArquivoRecebido,
   carregarCorpoUnidade,
+  carregarCorpoUnidadeCriacao,
   criarUnidade,
   listarUnidades,
   obterUnidade,
@@ -48,7 +49,7 @@ export class UnidadeController {
   @UseGuards(UnidadeGuard)
   @UseInterceptors(
     FileInterceptor("imagem", {
-      limits: { fileSize: 5_000_000, files: 1, fields: 6, fieldSize: 40_000, parts: 7 },
+      limits: { fileSize: 5_000_000, files: 1, fields: 7, fieldSize: 40_000, parts: 8 },
     }),
   )
   criar(
@@ -57,7 +58,7 @@ export class UnidadeController {
     @Headers("authorization") autorizacao?: string,
   ) {
     return this.chamar(async () => {
-      const esquema = await carregarCorpoUnidade(__dirname);
+      const esquema = await carregarCorpoUnidadeCriacao(__dirname);
       return criarUnidade({ autorizacao, corpo, imagem }, this.deps(), esquema);
     });
   }
@@ -71,7 +72,7 @@ export class UnidadeController {
   @UseGuards(UnidadeGuard)
   @UseInterceptors(
     FileInterceptor("imagem", {
-      limits: { fileSize: 5_000_000, files: 1, fields: 6, fieldSize: 40_000, parts: 7 },
+      limits: { fileSize: 5_000_000, files: 1, fields: 8, fieldSize: 40_000, parts: 9 },
     }),
   )
   atualizar(

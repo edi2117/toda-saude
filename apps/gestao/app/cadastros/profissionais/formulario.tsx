@@ -1,7 +1,7 @@
 "use client";
 
 import { cloneElement, type ReactElement, useEffect, useRef, useState } from "react";
-import type { CboItem, CorpoProfissional } from "@todasaude/api-client";
+import type { CboItem, Cliente, CorpoProfissional } from "@todasaude/api-client";
 import { campoDaMensagem, irAoCampo } from "./campo-erro";
 import { enderecoViaCep } from "./cep";
 
@@ -127,6 +127,9 @@ export function FormularioProfissional({
   aoSalvar,
   textoSalvar,
   foto,
+  clientes,
+  clienteId,
+  aoMudarCliente,
 }: {
   valor: CorpoProfissional;
   cbos: CboItem[];
@@ -136,6 +139,9 @@ export function FormularioProfissional({
   aoSalvar: () => void;
   textoSalvar: string;
   foto: FotoDoFormulario;
+  clientes?: Cliente[];
+  clienteId?: string;
+  aoMudarCliente?: (clienteId: string) => void;
 }) {
   const [previa, setPrevia] = useState<string | null>(null);
   const [erroFoto, setErroFoto] = useState<string | null>(null);
@@ -238,6 +244,23 @@ export function FormularioProfissional({
           }
         }
       `}</style>
+      {clientes ? (
+        <Campo rotulo="Cliente" campo="clienteId" cheio>
+          <select
+            id="clienteId"
+            style={controle}
+            value={clienteId ?? ""}
+            onChange={(evento) => aoMudarCliente?.(evento.target.value)}
+          >
+            <option value="">Selecione</option>
+            {clientes.map((cliente) => (
+              <option key={cliente.id} value={cliente.id}>
+                {cliente.nome}
+              </option>
+            ))}
+          </select>
+        </Campo>
+      ) : null}
       <div
         className="perfil-pro"
         style={{

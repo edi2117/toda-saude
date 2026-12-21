@@ -5,6 +5,7 @@ import { Logger } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
 import { type Dependencias, exigirGestao } from "../auth/guard.ts";
+import { resolverClienteDoCadastro } from "../clientes/clientes.service.ts";
 import type { PortasArquivo } from "./arquivos.ts";
 
 const SEM_PERMISSAO = "Sem permissão para cadastrar campanha.";
@@ -18,6 +19,7 @@ export type CorpoCampanha = {
   inicio: string;
   fim: string;
   exibirNaWeb: "true" | "false";
+  clienteId?: string;
 };
 
 export type EsquemaCorpoCampanha = {
@@ -44,12 +46,22 @@ export type Campanha = {
 const importarModulo = new Function(
   "especificador",
   "return import(especificador)",
-) as (especificador: string) => Promise<{ corpoCampanha: EsquemaCorpoCampanha }>;
+) as (especificador: string) => Promise<{
+  corpoCampanha: EsquemaCorpoCampanha;
+  corpoCampanhaCriacao: EsquemaCorpoCampanha;
+}>;
 
 export function carregarCorpoCampanha(diretorio: string): Promise<EsquemaCorpoCampanha> {
   const arquivo = path.resolve(diretorio, "../../../../packages/contracts/src/campanha.ts");
   return importarModulo(pathToFileURL(arquivo).href).then(
     (modulo) => modulo.corpoCampanha,
+  );
+}
+
+export function carregarCorpoCampanhaCriacao(diretorio: string): Promise<EsquemaCorpoCampanha> {
+  const arquivo = path.resolve(diretorio, "../../../../packages/contracts/src/campanha.ts");
+  return importarModulo(pathToFileURL(arquivo).href).then(
+    (modulo) => modulo.corpoCampanhaCriacao,
   );
 }
 
@@ -157,6 +169,11 @@ export async function criarCampanha(
     throw new ErroHttp(400, lido.error.issues[0]?.message ?? "Preencha Título.");
   }
   const corpo = lido.data;
+  const clienteId = await resolverClienteDoCadastro(
+    deps.pool,
+    { perfil: "admin", clienteId: null },
+    corpo.clienteId,
+  );
 
   if (corpo.exibirNaWeb === "true" && !pedido.imagem) {
     throw new ErroHttp(400, "Para exibir na web, a imagem do folder é obrigatória.");
@@ -207,8 +224,8 @@ export async function criarCampanha(
     await cliente.query("begin");
     await cliente.query(
       `insert into campanha (
-         id, titulo, subtitulo, descricao, inicio, fim, exibir_na_web, imagem_chave
-       ) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+         id, titulo, subtitulo, descricao, inicio, fim, exibir_na_web, imagem_chave, cliente_id
+       ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         id,
         corpo.titulo,
@@ -218,6 +235,7 @@ export async function criarCampanha(
         corpo.fim,
         exibirNaWeb,
         chave,
+        clienteId,
       ],
     );
     await cliente.query(

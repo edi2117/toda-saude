@@ -78,11 +78,11 @@ export class UsuariosController {
 const importarModulo = new Function(
   "especificador",
   "return import(especificador)",
-) as (especificador: string) => Promise<{ corpoUsuario: any }>;
+) as (especificador: string) => Promise<{ corpoUsuarioCriacao: any }>;
 
 async function carregarCorpoUsuario(diretorio: string): Promise<any> {
   const arquivo = path.resolve(diretorio, "../../../../packages/contracts/src/usuarios.ts");
   return importarModulo(pathToFileURL(arquivo).href).then(
-    (modulo) => modulo.corpoUsuario,
+    (modulo) => modulo.corpoUsuarioCriacao,
   );
 }

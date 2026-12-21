@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { clienteIdOpcional } from "./cliente.ts";
 
 const UFS = [
   "AC",
@@ -130,7 +131,7 @@ function escolhaOpcional(valores: readonly string[], mensagem: string) {
   );
 }
 
-export const corpoProfissional = z
+const objetoProfissional = z
   .object({
     nome: texto("Nome", 200),
     email: z
@@ -219,40 +220,58 @@ export const corpoProfissional = z
         .max(66, "Carga horária acima de 66 horas.")
         .nullable(),
     ),
-  })
-  .superRefine((corpo, ctx) => {
-    if (corpo.cor !== "indigena" && corpo.etnia.trim() !== "") {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["etnia"], message: "Etnia só vale para cor indígena." });
+  });
+
+function refinarProfissional(
+  corpo: z.infer<typeof objetoProfissional>,
+  ctx: z.RefinementCtx,
+) {
+  if (corpo.cor !== "indigena" && corpo.etnia.trim() !== "") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["etnia"], message: "Etnia só vale para cor indígena." });
+  }
+  if (cboClinico(corpo.cbo)) {
+    if (corpo.numeroConselho.trim() === "") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["numeroConselho"],
+        message: "Preencha Número do conselho.",
+      });
     }
-    if (cboClinico(corpo.cbo)) {
-      if (corpo.numeroConselho.trim() === "") {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["numeroConselho"],
-          message: "Preencha Número do conselho.",
-        });
-      }
-      if (corpo.ufConselho === "") {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["ufConselho"],
-          message: "Preencha UF do conselho.",
-        });
-      }
+    if (corpo.ufConselho === "") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["ufConselho"],
+        message: "Preencha UF do conselho.",
+      });
     }
-    if (corpo.cnes !== "" && !/^\d{7}$/.test(corpo.cnes)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cnes"], message: "CNES inválido." });
-    }
-    if (corpo.cnpj !== "" && !/^\d{14}$/.test(corpo.cnpj)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cnpj"], message: "CNPJ inválido." });
-    }
-    if (corpo.tipoVinculo === "autonomo" && corpo.cnpj === "") {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cnpj"], message: "Preencha CNPJ." });
-    }
-  })
-  .transform((corpo) => ({
+  }
+  if (corpo.cnes !== "" && !/^\d{7}$/.test(corpo.cnes)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cnes"], message: "CNES inválido." });
+  }
+  if (corpo.cnpj !== "" && !/^\d{14}$/.test(corpo.cnpj)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cnpj"], message: "CNPJ inválido." });
+  }
+  if (corpo.tipoVinculo === "autonomo" && corpo.cnpj === "") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["cnpj"], message: "Preencha CNPJ." });
+  }
+}
+
+function transformarProfissional<T extends z.infer<typeof objetoProfissional>>(corpo: T) {
+  return {
     ...corpo,
     etnia: corpo.cor === "indigena" ? corpo.etnia.trim() : "",
-  }));
+  };
+}
+
+export const corpoProfissional = objetoProfissional
+  .superRefine(refinarProfissional)
+  .transform(transformarProfissional);
 
 export type CorpoProfissional = z.infer<typeof corpoProfissional>;
+
+export const corpoProfissionalCriacao = objetoProfissional
+  .extend({ clienteId: clienteIdOpcional })
+  .superRefine(refinarProfissional)
+  .transform(transformarProfissional);
+
+export type CorpoProfissionalCriacao = z.infer<typeof corpoProfissionalCriacao>;

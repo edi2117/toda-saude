@@ -1,8 +1,7 @@
-import { Controller, Post, Headers, HttpCode, HttpStatus } from "@nestjs/common";
+import { Controller, Post, Headers, HttpCode, HttpStatus, Inject } from "@nestjs/common";
 import { Res } from "@nestjs/common";
 import type { Pool } from "pg";
-import { ErroHttp } from "./erro.ts";
-import type { PortasAutenticacao, IdentidadeToken } from "./portas.ts";
+import { POOL, PORTAS, type PortasAutenticacao } from "./portas.ts";
 import { tokenDoBearer, resolverIdentidade } from "./guard.ts";
 import type { Perfil } from "./perfil-mapper.ts";
 
@@ -19,18 +18,12 @@ function responder(
   res.status(status).json(mensagem ? { erro, mensagem } : { erro });
 }
 
-type Dependencias = {
-  pool: Pool;
-  portas: PortasAutenticacao;
-};
-
 @Controller()
 export class ValidarController {
-  private deps: Dependencias;
-
-  constructor(deps: Dependencias) {
-    this.deps = deps;
-  }
+  constructor(
+    @Inject(POOL) private readonly pool: Pool,
+    @Inject(PORTAS) private readonly portas: PortasAutenticacao,
+  ) {}
 
   @Post("v1/auth/validar")
   @HttpCode(HttpStatus.OK)
@@ -41,19 +34,19 @@ export class ValidarController {
       return;
     }
 
-    const identidade = await this.deps.portas.verificarToken(token);
+    const identidade = await this.portas.verificarToken(token);
     if (!identidade?.sub) {
       responder(res, 401, "credenciais", "Sessão inválida.");
       return;
     }
 
-    const resolvida = await resolverIdentidade(identidade, this.deps.portas);
+    const resolvida = await resolverIdentidade(identidade, this.portas);
     if (!resolvida.email) {
       responder(res, 401, "credenciais", "Sessão inválida.");
       return;
     }
 
-    const usuario = await this.deps.pool.query<{
+    const usuario = await this.pool.query<{
       id: string;
       perfil: string;
       situacao: string;
@@ -73,7 +66,7 @@ export class ValidarController {
       return;
     }
 
-    const acoesRequeridas = await this.deps.portas.lerAcoesRequeridas(identidade.sub);
+    const acoesRequeridas = await this.portas.lerAcoesRequeridas(identidade.sub);
 
     res.status(200).json({
       usuarioId: row.id,
@@ -82,8 +75,4 @@ export class ValidarController {
       acoesRequeridas,
     });
   }
-}
-
-export function createValidarController(deps: Dependencias): ValidarController {
-  return new ValidarController(deps);
 }

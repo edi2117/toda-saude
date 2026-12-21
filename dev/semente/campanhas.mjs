@@ -12,6 +12,7 @@ const api = (process.env.API_URL ?? "http://localhost:4010").replace(/\/$/, "");
 const autenticacao = (process.env.AUTENTICACAO_URL ?? "http://localhost:4020").replace(/\/$/, "");
 const login = process.env.SEMENTE_LOGIN ?? "gestao";
 const senha = process.env.SEMENTE_SENHA ?? "gestao";
+const CLIENTE_SEMENTE = "95c1e000-0000-4000-8000-000000000095";
 
 function iso(deslocamentoEmDias) {
   const dia = new Date();
@@ -263,6 +264,7 @@ async function main() {
     formulario.set("inicio", campanha.inicio);
     formulario.set("fim", campanha.fim);
     formulario.set("exibirNaWeb", String(campanha.exibirNaWeb));
+    formulario.set("clienteId", CLIENTE_SEMENTE);
     formulario.set("imagem", new Blob([png(...campanha.cores)], { type: "image/png" }), "folder.png");
     const resposta = await fetch(`${api}/campanhas`, { method: "POST", headers: cabecalho, body: formulario });
     if (!resposta.ok) {

@@ -3,7 +3,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Pool, PoolClient } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
-import { type Dependencias, exigirGestao } from "../auth/guard.ts";
+import { type Dependencias, exigirGestao, recusarClienteIdNaAlteracao } from "../auth/guard.ts";
+import { resolverClienteDoCadastro } from "../clientes/clientes.service.ts";
 import { senhaTemporaria } from "../profissionais/criar.ts";
 
 const SEM_PERMISSAO = "Sem permissão para gerenciar pacientes.";
@@ -43,6 +44,8 @@ export type Paciente = {
   situacao: "ativo" | "inativo";
   unidadeId: string | null;
   unidadeNome: string | null;
+  clienteId: string;
+  clienteNome: string;
   motivoInativacao: string | null;
   convenio: ConvenioPaciente | null;
   criadoEm: string;
@@ -68,6 +71,7 @@ type DadosPacienteValidado = {
   uf: string | null;
   unidadeId: string | null;
   criarAcesso: boolean;
+  clienteId?: string;
 };
 
 type DadosSituacaoValidado = {
@@ -93,6 +97,7 @@ export type EsquemaSeguro<T> = {
 
 export type EsquemasPaciente = {
   corpoPaciente: EsquemaSeguro<DadosPacienteValidado>;
+  corpoPacienteCriacao: EsquemaSeguro<DadosPacienteValidado>;
   corpoSituacaoPaciente: EsquemaSeguro<DadosSituacaoValidado>;
   corpoConvenioPaciente: EsquemaSeguro<DadosConvenioValidado>;
 };
@@ -131,6 +136,8 @@ type LinhaPaciente = {
   situacao: "ativo" | "inativo";
   unidadeId: string | null;
   unidadeNome: string | null;
+  clienteId: string;
+  clienteNome: string;
   motivoInativacao: string | null;
   criadoEm: string;
   convenioId: string | null;
@@ -167,6 +174,8 @@ const SELECT_PACIENTE = `
     p.situacao,
     p.unidade_id as "unidadeId",
     u.nome as "unidadeNome",
+    p.cliente_id as "clienteId",
+    cli.nome as "clienteNome",
     p.motivo_inativacao as "motivoInativacao",
     to_char(p.criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm",
     c.id as "convenioId",
@@ -178,6 +187,7 @@ const SELECT_PACIENTE = `
     to_char(c.atualizado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "convenioAtualizadoEm"
   from paciente p
   left join unidade u on u.id = p.unidade_id
+  join cliente cli on cli.id = p.cliente_id
   left join paciente_convenio c on c.paciente_id = p.id
 `;
 
@@ -206,6 +216,8 @@ function mapearPaciente(linha: LinhaPaciente): Paciente {
     situacao: linha.situacao,
     unidadeId: linha.unidadeId,
     unidadeNome: linha.unidadeNome,
+    clienteId: linha.clienteId,
+    clienteNome: linha.clienteNome,
     motivoInativacao: linha.motivoInativacao,
     criadoEm: linha.criadoEm,
     convenio:
@@ -323,9 +335,21 @@ async function verificarUnicidadePaciente(
     if (dupCns.rows[0]) throw new ErroHttp(409, "Já existe paciente com este CNS.");
   }
 
-  if (dados.unidadeId) {
-    const un = await cliente.query("select id from unidade where id = $1 limit 1", [dados.unidadeId]);
-    if (!un.rows[0]) throw new ErroHttp(400, "Unidade informada não existe.");
+}
+
+async function conferirUnidadeDoPaciente(
+  cliente: PoolClient,
+  unidadeId: string | null,
+  clienteId: string,
+): Promise<void> {
+  if (!unidadeId) return;
+  const un = await cliente.query<{ id: string; cliente_id: string }>(
+    "select id, cliente_id from unidade where id = $1 limit 1",
+    [unidadeId],
+  );
+  if (!un.rows[0]) throw new ErroHttp(400, "Unidade informada não existe.");
+  if (un.rows[0].cliente_id !== clienteId) {
+    throw new ErroHttp(404, "Unidade não encontrada.");
   }
 }
 
@@ -335,18 +359,24 @@ export async function criarPaciente(
   esquemas: EsquemasPaciente,
 ): Promise<Paciente> {
   const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
-  const validado = esquemas.corpoPaciente.safeParse(pedido.corpo);
+  const validado = esquemas.corpoPacienteCriacao.safeParse(pedido.corpo);
   if (!validado.success) {
     const primeira = validado.error.issues[0];
     throw new ErroHttp(400, primeira?.message ?? "Dados do paciente inválidos.");
   }
   const corpo = validado.data;
+  const clienteId = await resolverClienteDoCadastro(
+    deps.pool,
+    { perfil: "admin", clienteId: null },
+    corpo.clienteId,
+  );
   const id = randomUUID();
   let senhaGerada: string | null = null;
   let contaCriadaId: string | null = null;
   const cliente = await deps.pool.connect();
   try {
     await cliente.query("begin");
+    await conferirUnidadeDoPaciente(cliente, corpo.unidadeId, clienteId);
     await verificarUnicidadePaciente(cliente, corpo);
 
     let usuarioId: string | null = null;
@@ -369,9 +399,9 @@ export async function criarPaciente(
       contaCriadaId = criada.id;
       usuarioId = randomUUID();
       await cliente.query(
-        `insert into usuario (id, conta_id, email, nome, tipo, situacao)
-         values ($1, $2, $3, $4, 'cidadao', 'ativo')`,
-        [usuarioId, contaCriadaId, corpo.email, corpo.nome],
+        `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+         values ($1, $2, $3, $4, 'cidadao', 'ativo', 'paciente', $5)`,
+        [usuarioId, contaCriadaId, corpo.email, corpo.nome, clienteId],
       );
     }
 
@@ -379,11 +409,11 @@ export async function criarPaciente(
       `insert into paciente (
          id, usuario_id, nome, nascimento, cpf, telefone, email,
          sexo, tipo_sanguineo, cns, cep, logradouro, numero, complemento,
-         bairro, municipio, uf, foto_chave, origem, situacao, unidade_id, nome_mae
+         bairro, municipio, uf, foto_chave, origem, situacao, unidade_id, nome_mae, cliente_id
        ) values (
          $1, $2, $3, $4, $5, $6, $7,
          $8, $9, $10, $11, $12, $13, $14,
-         $15, $16, $17, null, 'equipe', 'ativo', $18, $19
+         $15, $16, $17, null, 'equipe', 'ativo', $18, $19, $20
        )`,
       [
         id,
@@ -405,6 +435,7 @@ export async function criarPaciente(
         corpo.uf,
         corpo.unidadeId,
         corpo.nomeMae,
+        clienteId,
       ],
     );
 
@@ -446,6 +477,7 @@ export async function atualizarPaciente(
 ): Promise<Paciente> {
   const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
   if (!REGEX_UUID.test(pedido.id)) throw new ErroHttp(404, "Paciente não encontrado.");
+  recusarClienteIdNaAlteracao(pedido.corpo);
 
   const validado = esquemas.corpoPaciente.safeParse(pedido.corpo);
   if (!validado.success) {
@@ -477,16 +509,18 @@ export async function atualizarPaciente(
       municipio: string;
       uf: string | null;
       unidade_id: string | null;
+      cliente_id: string;
     }>(
       `select id, usuario_id, nome, to_char(nascimento, 'YYYY-MM-DD') as nascimento,
               cpf, telefone, email, nome_mae, sexo, tipo_sanguineo, cns, cep, logradouro,
-              numero, complemento, bairro, municipio, uf, unidade_id
+              numero, complemento, bairro, municipio, uf, unidade_id, cliente_id
        from paciente where id = $1 for update`,
       [pedido.id],
     );
     const atual = atualRes.rows[0];
     if (!atual) throw new ErroHttp(404, "Paciente não encontrado.");
 
+    await conferirUnidadeDoPaciente(cliente, corpo.unidadeId, atual.cliente_id);
     await verificarUnicidadePaciente(cliente, corpo, pedido.id);
 
     await cliente.query(
@@ -585,6 +619,7 @@ export async function alterarSituacaoPaciente(
 ): Promise<Paciente> {
   const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
   if (!REGEX_UUID.test(pedido.id)) throw new ErroHttp(404, "Paciente não encontrado.");
+  recusarClienteIdNaAlteracao(pedido.corpo);
 
   const validado = esquemas.corpoSituacaoPaciente.safeParse(pedido.corpo);
   if (!validado.success) {
@@ -686,9 +721,10 @@ export async function emitirSenhaTemporariaPaciente(
       usuario_id: string | null;
       nome: string;
       email: string;
+      cliente_id: string;
       conta_id: string | null;
     }>(
-      `select p.id, p.usuario_id, p.nome, p.email, u.conta_id
+      `select p.id, p.usuario_id, p.nome, p.email, p.cliente_id, u.conta_id
        from paciente p
        left join usuario u on u.id = p.usuario_id
        where p.id = $1
@@ -724,9 +760,9 @@ export async function emitirSenhaTemporariaPaciente(
       contaCriadaId = criada.id;
       const usuarioId = randomUUID();
       await cliente.query(
-        `insert into usuario (id, conta_id, email, nome, tipo, situacao)
-         values ($1, $2, $3, $4, 'cidadao', 'ativo')`,
-        [usuarioId, contaCriadaId, atual.email, atual.nome],
+        `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+         values ($1, $2, $3, $4, 'cidadao', 'ativo', 'paciente', $5)`,
+        [usuarioId, contaCriadaId, atual.email, atual.nome, atual.cliente_id],
       );
       await cliente.query("update paciente set usuario_id = $2 where id = $1", [pedido.id, usuarioId]);
     } else {
@@ -773,6 +809,7 @@ export async function salvarConvenioPaciente(
 ): Promise<ConvenioPaciente> {
   const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
   if (!REGEX_UUID.test(pedido.id)) throw new ErroHttp(404, "Paciente não encontrado.");
+  recusarClienteIdNaAlteracao(pedido.corpo);
 
   const validado = esquemas.corpoConvenioPaciente.safeParse(pedido.corpo);
   if (!validado.success) {

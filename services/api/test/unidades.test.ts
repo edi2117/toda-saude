@@ -4,7 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { test, before, after } from "node:test";
 import { fileURLToPath } from "node:url";
-import { corpoUnidade } from "../../../packages/contracts/src/unidade.ts";
+import { corpoUnidade, corpoUnidadeCriacao } from "../../../packages/contracts/src/unidade.ts";
 import { ErroHttp } from "../src/auth/erro.ts";
 import type { IdentidadeToken, PortasAutenticacao } from "../src/auth/portas.ts";
 import type { PortasArquivo } from "../src/unidades/unidade.arquivos.ts";
@@ -16,13 +16,12 @@ import {
 } from "../src/unidades/unidade.service.ts";
 import { criarPool } from "../src/db/pool.ts";
 import { migrar } from "../src/db/migrate.ts";
+import { abrirBancoDescartavel } from "./banco-descartavel.ts";
 
-const pool = criarPool(
-  (
-    process.env.DATABASE_URL ??
-    "postgresql://todasaude:todasaude@postgres:5432/todasaude"
-  ).replace("@postgres:", "@127.0.0.1:"),
-);
+const SEMENTE = "95c1e000-0000-4000-8000-000000000095";
+
+let banco: Awaited<ReturnType<typeof abrirBancoDescartavel>>;
+let pool: ReturnType<typeof criarPool>;
 const criados: string[] = [];
 
 const corpoBase = {
@@ -99,6 +98,10 @@ function deps(arquivos: ArquivoFalso) {
   return { pool, portas, arquivos: arquivos.arquivos };
 }
 
+function corpoCriacao(campos: Record<string, unknown> = {}) {
+  return { ...corpoBase, clienteId: SEMENTE, ...campos };
+}
+
 async function esperarErro(fn: () => Promise<unknown>): Promise<{ status: number; mensagem: string }> {
   try {
     await fn();
@@ -127,15 +130,18 @@ async function limparUnidades(ids: string[]) {
 
 async function criarOk(arquivos: ArquivoFalso, campos: Record<string, unknown> = {}, opcoes: { imagem?: Buffer } = {}) {
   const unidade = await criarUnidade(
-    { autorizacao: "Bearer gestao", corpo: { ...corpoBase, ...campos }, imagem: opcoes.imagem ? { buffer: opcoes.imagem } : undefined },
+    { autorizacao: "Bearer gestao", corpo: corpoCriacao(campos), imagem: opcoes.imagem ? { buffer: opcoes.imagem } : undefined },
     deps(arquivos),
-    corpoUnidade,
+    corpoUnidadeCriacao,
   );
   criados.push(unidade.id);
   return unidade;
 }
 
 before(async () => {
+  banco = await abrirBancoDescartavel("todasaude_uni96_");
+  pool = criarPool(banco.url);
+  await migrar(pool);
   const tabelas = await pool.query(
     `select to_regclass('public.schema_migracao') as migracao,
             to_regclass('public.usuario') as usuario`,
@@ -157,7 +163,6 @@ before(async () => {
     name: "Médico Unidade",
     papeis: ["medicina"],
   });
-  await migrar(pool);
 });
 
 after(async () => {
@@ -167,6 +172,7 @@ after(async () => {
   );
   await pool.query("delete from usuario where conta_id like 'teste-unidade-%'");
   await pool.end();
+  if (banco) await banco.apagar();
 });
 
 test("cria com obrigatórios e lista mostra a unidade", async () => {
@@ -202,9 +208,9 @@ test("recusa nome vazio", async () => {
   try {
     const erro = await esperarErro(() =>
       criarUnidade(
-        { autorizacao: "Bearer gestao", corpo: { ...corpoBase, nome: "" } },
+        { autorizacao: "Bearer gestao", corpo: corpoCriacao({ nome: "" }) },
         deps(arquivos),
-        corpoUnidade,
+        corpoUnidadeCriacao,
       ),
     );
     assert.equal(erro.status, 400);
@@ -220,9 +226,9 @@ test("recusa e-mail inválido", async () => {
   try {
     const erro = await esperarErro(() =>
       criarUnidade(
-        { autorizacao: "Bearer gestao", corpo: { ...corpoBase, email: "não-é-email" } },
+        { autorizacao: "Bearer gestao", corpo: corpoCriacao({ email: "não-é-email" }) },
         deps(arquivos),
-        corpoUnidade,
+        corpoUnidadeCriacao,
       ),
     );
     assert.equal(erro.status, 400);
@@ -241,10 +247,10 @@ test("recusa e-mail duplicado", async () => {
       criarUnidade(
         {
           autorizacao: "Bearer gestao",
-          corpo: { ...corpoBase, email: "duplicada@saude.local" },
+          corpo: corpoCriacao({ email: "duplicada@saude.local" }),
         },
         deps(arquivos),
-        corpoUnidade,
+        corpoUnidadeCriacao,
       ),
     );
     assert.equal(erro.status, 409);
@@ -331,10 +337,10 @@ test("403 para papel não-gestão na criação e listagem", async () => {
       criarUnidade(
         {
           autorizacao: "Bearer medicina",
-          corpo: { ...corpoBase, email: "medicina@saude.local" },
+          corpo: corpoCriacao({ email: "medicina@saude.local" }),
         },
         deps(arquivos),
-        corpoUnidade,
+        corpoUnidadeCriacao,
       ),
     );
     assert.equal(cadastro.status, 403);
@@ -389,9 +395,9 @@ test("sem token não cadastra e não lista", async () => {
   const arquivos = arquivoFalso();
   const cadastro = await esperarErro(() =>
     criarUnidade(
-      { corpo: { ...corpoBase, email: "semtoken@saude.local" } },
+      { corpo: corpoCriacao({ email: "semtoken@saude.local" }) },
       deps(arquivos),
-      corpoUnidade,
+      corpoUnidadeCriacao,
     ),
   );
   assert.equal(cadastro.status, 401);

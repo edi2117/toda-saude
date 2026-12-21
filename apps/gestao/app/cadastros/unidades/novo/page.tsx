@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { criarUnidade } from "@todasaude/api-client";
+import { criarUnidade, listarClientes, type Cliente } from "@todasaude/api-client";
+import { clienteEscolhidoInicial } from "@/lib/cliente-cadastro";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { mostrarAviso } from "../../../aviso";
@@ -24,6 +25,9 @@ export default function PaginaNovaUnidade() {
   const [responsavel, setResponsavel] = useState("");
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [gravando, setGravando] = useState(false);
+  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [clienteId, setClienteId] = useState("");
+  const [erroClientes, setErroClientes] = useState<string | null>(null);
   const seletorArquivo = useRef<HTMLInputElement>(null);
 
   const previaUrl = useMemo(() => (arquivo ? URL.createObjectURL(arquivo) : null), [arquivo]);
@@ -33,6 +37,26 @@ export default function PaginaNovaUnidade() {
       if (previaUrl) URL.revokeObjectURL(previaUrl);
     };
   }, [previaUrl]);
+
+  useEffect(() => {
+    if (sessao.estado !== "token") return;
+    let ativo = true;
+    void listarClientes(urlDaApiPublica(), sessao.token).then((resposta) => {
+      if (!ativo) return;
+      if (!resposta.ok) {
+        if (resposta.status === 401) {
+          esquecerToken();
+          setErroClientes("Sessão inválida.");
+        } else setErroClientes(resposta.mensagem);
+        return;
+      }
+      setClientes(resposta.corpo);
+      setClienteId(clienteEscolhidoInicial(resposta.corpo));
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [sessao]);
 
   async function salvar() {
     if (sessao.estado !== "token") return;
@@ -45,7 +69,7 @@ export default function PaginaNovaUnidade() {
     formulario.set("horarioDeFuncionamento", horarioDeFuncionamento);
     if (responsavel.trim()) formulario.set("responsavel", responsavel.trim());
     if (arquivo) formulario.set("imagem", arquivo);
-    const resposta = await criarUnidade(urlDaApiPublica(), sessao.token, formulario);
+    const resposta = await criarUnidade(urlDaApiPublica(), sessao.token, formulario, clienteId || undefined);
     setGravando(false);
     if (!resposta.ok) {
       if (resposta.status === 401) {
@@ -98,6 +122,25 @@ export default function PaginaNovaUnidade() {
           </CardHeader>
 
           <CardContent className="grid grid-cols-1 gap-x-6 gap-y-5 pt-6 md:grid-cols-2">
+            {erroClientes ? (
+              <p className="text-sm text-destructive md:col-span-2" role="alert">
+                {erroClientes}
+              </p>
+            ) : null}
+            <Campo rotulo="Cliente" obrigatorio cheio>
+              <select
+                className={CLASSE_CAMPO}
+                value={clienteId}
+                onChange={(evento) => setClienteId(evento.target.value)}
+              >
+                <option value="">Selecione</option>
+                {clientes.map((cliente) => (
+                  <option key={cliente.id} value={cliente.id}>
+                    {cliente.nome}
+                  </option>
+                ))}
+              </select>
+            </Campo>
             <Campo rotulo="Nome da unidade" obrigatorio cheio>
               <input
                 className={CLASSE_CAMPO}
