@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { criarPaciente, enviarFotoPaciente, listarUnidades, type Unidade } from "@todasaude/api-client";
+import { criarPaciente, enviarFotoPaciente, listarClientes, listarUnidades, type Cliente, type Unidade } from "@todasaude/api-client";
+import { clienteEscolhidoInicial, corpoComCliente, unidadesDoCliente } from "@/lib/cliente-cadastro";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { esquecerToken } from "../../profissionais/sessao";
@@ -15,6 +16,8 @@ export default function PaginaNovoPaciente() {
   const { sessao } = useSessao();
   const [valor, setValor] = useState<ValoresPaciente>(valoresVazios);
   const [unidades, setUnidades] = useState<Unidade[]>([]);
+  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [clienteId, setClienteId] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
   const [senha, setSenha] = useState<string | null>(null);
@@ -31,17 +34,30 @@ export default function PaginaNovoPaciente() {
   useEffect(() => {
     if (sessao.estado !== "token") return;
     let ativo = true;
-    void listarUnidades(urlDaApiPublica(), sessao.token).then((resposta) => {
+    void Promise.all([
+      listarUnidades(urlDaApiPublica(), sessao.token),
+      listarClientes(urlDaApiPublica(), sessao.token),
+    ]).then(([unidadesResposta, clientesResposta]) => {
       if (!ativo) return;
-      if (!resposta.ok) {
-        if (resposta.status === 401) {
+      if (!unidadesResposta.ok) {
+        if (unidadesResposta.status === 401) {
           esquecerToken();
           setErro("Sessão inválida.");
-        } else if (resposta.status === 403) setNegado(true);
-        else setErro(resposta.mensagem);
+        } else if (unidadesResposta.status === 403) setNegado(true);
+        else setErro(unidadesResposta.mensagem);
         return;
       }
-      setUnidades(resposta.corpo);
+      if (!clientesResposta.ok) {
+        if (clientesResposta.status === 401) {
+          esquecerToken();
+          setErro("Sessão inválida.");
+        } else if (clientesResposta.status === 403) setNegado(true);
+        else setErro(clientesResposta.mensagem);
+        return;
+      }
+      setUnidades(unidadesResposta.corpo);
+      setClientes(clientesResposta.corpo);
+      setClienteId(clienteEscolhidoInicial(clientesResposta.corpo));
     });
     return () => {
       ativo = false;
@@ -59,7 +75,7 @@ export default function PaginaNovoPaciente() {
         const resposta = await criarPaciente(
           urlDaApiPublica(),
           sessao.token,
-          corpoDaApi(valor, { incluirCriarAcesso: true }),
+          corpoComCliente(corpoDaApi(valor, { incluirCriarAcesso: true }), clienteId),
         );
         if (!resposta.ok) {
           if (resposta.status === 401) {
@@ -220,7 +236,13 @@ export default function PaginaNovoPaciente() {
         </CardHeader>
         <FormularioPaciente
           valor={valor}
-          unidades={unidades}
+          unidades={unidadesDoCliente(unidades, clienteId)}
+          clientes={clientes}
+          clienteId={clienteId}
+          aoMudarCliente={(proximo) => {
+            setClienteId(proximo);
+            setValor((atual) => ({ ...atual, unidadeId: "" }));
+          }}
           erro={erro}
           aoMudar={setValor}
           aoSalvar={() => void salvar()}

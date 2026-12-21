@@ -5,9 +5,12 @@ import {
   criarProfissional,
   enviarFotoProfissional,
   listarCbos,
+  listarClientes,
   type CboItem,
+  type Cliente,
   type CorpoProfissional,
 } from "@todasaude/api-client";
+import { clienteEscolhidoInicial, corpoComCliente } from "@/lib/cliente-cadastro";
 import { esquecerToken } from "../sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "../acesso";
 import { corpoVazio, FormularioProfissional } from "../formulario";
@@ -18,6 +21,8 @@ export default function NovoProfissional() {
   const { sessao } = useSessao();
   const [valor, setValor] = useState<CorpoProfissional>(corpoVazio);
   const [cbos, setCbos] = useState<CboItem[]>([]);
+  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [clienteId, setClienteId] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
   const [senha, setSenha] = useState<string | null>(null);
@@ -46,6 +51,19 @@ export default function NovoProfissional() {
       }
       setCbos(resposta.corpo);
     });
+    void listarClientes(urlDaApiPublica(), sessao.token).then((resposta) => {
+      if (!ativo) return;
+      if (!resposta.ok) {
+        if (resposta.status === 401) {
+          esquecerToken();
+          setErro("Sessão inválida.");
+        } else if (resposta.status === 403) setNegado(true);
+        else setErro(resposta.mensagem);
+        return;
+      }
+      setClientes(resposta.corpo);
+      setClienteId(clienteEscolhidoInicial(resposta.corpo));
+    });
     return () => {
       ativo = false;
     };
@@ -57,7 +75,7 @@ export default function NovoProfissional() {
     setErro(null);
     try {
       if (!criadoId.current) {
-        const resposta = await criarProfissional(urlDaApiPublica(), sessao.token, valor);
+        const resposta = await criarProfissional(urlDaApiPublica(), sessao.token, corpoComCliente(valor, clienteId));
         if (!resposta.ok) {
           if (resposta.status === 401) {
             esquecerToken();
@@ -128,6 +146,9 @@ export default function NovoProfissional() {
         <FormularioProfissional
           valor={valor}
           cbos={cbos}
+          clientes={clientes}
+          clienteId={clienteId}
+          aoMudarCliente={setClienteId}
           erro={erro}
           aoMudar={setValor}
           aoSalvar={() => void salvar()}

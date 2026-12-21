@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 3
 Depende de: 3, 4
 Toca: `apps/gestao/app/cadastros/pacientes/formulario.tsx`, `apps/gestao/app/cadastros/pacientes/novo/page.tsx`, `apps/gestao/app/cadastros/pacientes/[id]/page.tsx`, `apps/gestao/app/cadastros/profissionais/formulario.tsx`, `apps/gestao/app/cadastros/profissionais/novo/page.tsx`, `apps/gestao/app/cadastros/profissionais/[id]/page.tsx`, `apps/gestao/app/cadastros/unidades/novo/page.tsx`, `apps/gestao/app/cadastros/campanhas/novo/page.tsx`, `apps/gestao/test/clientes.test.ts`
@@ -35,9 +35,9 @@ O teste `apps/gestao/test/clientes.test.ts` desta fase cobre o select e o envio 
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 

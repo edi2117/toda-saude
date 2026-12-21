@@ -24,6 +24,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { mostrarAviso } from "../../../aviso";
 import { esquecerToken } from "../../profissionais/sessao";
 import { urlDaApiPublica, useSessao } from "../../profissionais/acesso";
+import { unidadesDoCliente } from "@/lib/cliente-cadastro";
 import {
   calcularIdade,
   formatarCpf,
@@ -433,7 +434,7 @@ export default function PaginaEditarPaciente() {
         </CardHeader>
         <FormularioPaciente
           valor={valor}
-          unidades={unidades}
+          unidades={unidadesDoCliente(unidades, paciente.clienteId)}
           erro={erro}
           aoMudar={setValor}
           aoSalvar={() => void salvar()}
