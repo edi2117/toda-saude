@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { corpoProfissional, servicosCompartilhados } from "../../../packages/contracts/src/index.ts";
 import { ErroHttp } from "../src/auth/erro.ts";
 import type { AtualizacaoLogin, IdentidadeToken, NovoLogin, PortasAutenticacao, UsuarioAdmin } from "../src/auth/portas.ts";
 import { lerEu } from "../src/eu.ts";
-import { carregarCorpoProfissional, criarProfissional } from "../src/profissionais/criar.ts";
+import { carregarCorpoProfissionalCriacao, criarProfissional } from "../src/profissionais/criar.ts";
 import {
   atualizarProfissional,
   emitirSenhaTemporaria,
@@ -19,6 +19,10 @@ import { derivarCbo } from "../src/profissionais/cbo.ts";
 import { tratarCatalogo } from "../src/profissionais/catalogo.ts";
 import { criarPool } from "../src/db/pool.ts";
 import { migrar } from "../src/db/migrate.ts";
+import { abrirBancoDescartavel } from "./banco-descartavel.ts";
+
+const SEMENTE = "95c1e000-0000-4000-8000-000000000095";
+let banco: Awaited<ReturnType<typeof abrirBancoDescartavel>>;
 
 const fichaValida = {
   nome: "Ana Souza",
@@ -59,11 +63,22 @@ const CHAVES_CIVIS = [
 ] as const;
 
 function urlDoTeste(): string {
-  const bruta =
-    process.env.DATABASE_URL ??
-    "postgresql://todasaude:todasaude@postgres:5432/todasaude";
-  return bruta.replace("@postgres:", "@127.0.0.1:");
+  return banco.url;
 }
+
+before(async () => {
+  banco = await abrirBancoDescartavel("todasaude_pro96_");
+  const pool = criarPool(banco.url);
+  try {
+    await migrar(pool);
+  } finally {
+    await pool.end();
+  }
+});
+
+after(async () => {
+  if (banco) await banco.apagar();
+});
 
 test("semeia 83 CBOs e a segunda migração não duplica", async () => {
   const pool = criarPool(urlDoTeste());
@@ -241,7 +256,7 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
 
 test("cria o profissional com senha temporária e recusa duplicata", async () => {
   const pool = criarPool(urlDoTeste());
-  const esquema = await carregarCorpoProfissional(
+  const esquema = await carregarCorpoProfissionalCriacao(
     fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
   );
   const tokens = new Map<string, IdentidadeToken>();
@@ -426,7 +441,7 @@ async function limparCriacoes(pool: ReturnType<typeof criarPool>) {
 
 function escutarCriacao(
   deps: { pool: ReturnType<typeof criarPool>; portas: PortasAutenticacao },
-  esquema: Awaited<ReturnType<typeof carregarCorpoProfissional>>,
+  esquema: Awaited<ReturnType<typeof carregarCorpoProfissionalCriacao>>,
 ) {
   const servidor: Server = createServer(async (req, res) => {
     try {
@@ -468,14 +483,16 @@ async function enviar(
   const resposta = await fetch(`${base.url}${caminho}`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify(corpo),
+    body: JSON.stringify(
+      corpo !== null && typeof corpo === "object" ? { ...corpo, clienteId: SEMENTE } : corpo,
+    ),
   });
   return { status: resposta.status, corpo: (await resposta.json()) as unknown };
 }
 
 test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
   const pool = criarPool(urlDoTeste());
-  const esquema = await carregarCorpoProfissional(
+  const esquema = await carregarCorpoProfissionalCriacao(
     fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
   );
   const tokens = new Map<string, IdentidadeToken>();
@@ -704,7 +721,7 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
 
 function escutarFicha(
   deps: { pool: ReturnType<typeof criarPool>; portas: PortasAutenticacao },
-  esquema: Awaited<ReturnType<typeof carregarCorpoProfissional>>,
+  esquema: Awaited<ReturnType<typeof carregarCorpoProfissionalCriacao>>,
 ) {
   const servidor: Server = createServer(async (req, res) => {
     const caminho = (req.url ?? "/").split("?")[0] ?? "/";
@@ -885,7 +902,7 @@ async function limparPrefixo(pool: ReturnType<typeof criarPool>, prefixo: string
 
 test("grava a ficha civil, o endereço e o vínculo", async () => {
   const pool = criarPool(urlDoTeste());
-  const esquema = await carregarCorpoProfissional(
+  const esquema = await carregarCorpoProfissionalCriacao(
     fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
   );
   const { portas } = portasGestao("teste-grava");
@@ -954,7 +971,7 @@ test("grava a ficha civil, o endereço e o vínculo", async () => {
 
 test("a lista não devolve a ficha civil", async () => {
   const pool = criarPool(urlDoTeste());
-  const esquema = await carregarCorpoProfissional(
+  const esquema = await carregarCorpoProfissionalCriacao(
     fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
   );
   const { portas } = portasGestao("teste-lista");
@@ -1000,7 +1017,7 @@ test("a lista não devolve a ficha civil", async () => {
 
 test("filtra profissionais por nome, CPF, unidade e papel", async () => {
   const pool = criarPool(urlDoTeste());
-  const esquema = await carregarCorpoProfissional(
+  const esquema = await carregarCorpoProfissionalCriacao(
     fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
   );
   const { portas } = portasGestao("teste-filtro43");
@@ -1094,7 +1111,7 @@ test("filtra profissionais por nome, CPF, unidade e papel", async () => {
 
 test("recusa cada mensagem da tabela de 400", async () => {
   const pool = criarPool(urlDoTeste());
-  const esquema = await carregarCorpoProfissional(
+  const esquema = await carregarCorpoProfissionalCriacao(
     fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
   );
   const { portas } = portasGestao("teste-400");
@@ -1142,7 +1159,7 @@ test("recusa cada mensagem da tabela de 400", async () => {
 
 test("CPF e CNS repetidos respondem 409", async () => {
   const pool = criarPool(urlDoTeste());
-  const esquema = await carregarCorpoProfissional(
+  const esquema = await carregarCorpoProfissionalCriacao(
     fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
   );
   const { portas, apagados } = portasGestao("teste-unico");
@@ -1236,7 +1253,7 @@ test("CPF e CNS repetidos respondem 409", async () => {
 
 test("ficha sem os campos novos abre com nulo e aceita a ficha nova", async () => {
   const pool = criarPool(urlDoTeste());
-  const esquema = await carregarCorpoProfissional(
+  const esquema = await carregarCorpoProfissionalCriacao(
     fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
   );
   const { portas } = portasGestao("teste-legado");
@@ -1254,15 +1271,15 @@ test("ficha sem os campos novos abre com nulo e aceita a ficha nova", async () =
   };
   try {
     await pool.query(
-      `insert into usuario (id, conta_id, email, nome, tipo, situacao)
-       values ($1, 'teste-legado-1', 'legado.antigo@exemplo.com', 'Legado', 'profissional', 'ativo')`,
-      [usuarioId],
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+       values ($1, 'teste-legado-1', 'legado.antigo@exemplo.com', 'Legado', 'profissional', 'ativo', 'profissional', $2)`,
+      [usuarioId, SEMENTE],
     );
     await pool.query(
       `insert into profissional (
-         id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea
-       ) values ($1, $2, '225130', 'medicina', 'CRM', '77030', 'RS', 'UBS Centro', 'Equipe 1', '01')`,
-      [profissionalId, usuarioId],
+         id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea, cliente_id
+       ) values ($1, $2, '225130', 'medicina', 'CRM', '77030', 'RS', 'UBS Centro', 'Equipe 1', '01', $3)`,
+      [profissionalId, usuarioId, SEMENTE],
     );
     const aberta = await pedirJson(base, "GET", `/profissionais/${profissionalId}`, "gestao");
     assert.equal(aberta.status, 200);
@@ -1294,15 +1311,15 @@ test("check do conselho aceita CRF e recusa sigla fora da lista", async () => {
     const usuarioId = randomUUID();
     const profissionalId = randomUUID();
     await cliente.query(
-      `insert into usuario (id, conta_id, email, nome, tipo, situacao)
-       values ($1, 'teste-crf-1', 'crf.ficha@exemplo.com', 'CRF', 'profissional', 'ativo')`,
-      [usuarioId],
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+       values ($1, 'teste-crf-1', 'crf.ficha@exemplo.com', 'CRF', 'profissional', 'ativo', 'profissional', $2)`,
+      [usuarioId, SEMENTE],
     );
     await cliente.query(
       `insert into profissional (
-         id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea
-       ) values ($1, $2, '225130', 'medicina', 'CRM', '77040', 'RS', 'UBS Centro', 'Equipe 1', '01')`,
-      [profissionalId, usuarioId],
+         id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea, cliente_id
+       ) values ($1, $2, '225130', 'medicina', 'CRM', '77040', 'RS', 'UBS Centro', 'Equipe 1', '01', $3)`,
+      [profissionalId, usuarioId, SEMENTE],
     );
     await cliente.query("update profissional set conselho = 'CRF' where id = $1", [profissionalId]);
     await assert.rejects(
@@ -1334,15 +1351,15 @@ test("conselho opcional: aceita dois números em branco e recusa número repetid
   async function inserir(sufixo: string, numero: string) {
     const usuarioId = randomUUID();
     await cliente.query(
-      `insert into usuario (id, conta_id, email, nome, tipo, situacao)
-       values ($1, $2, $3, 'Conselho', 'profissional', 'ativo')`,
-      [usuarioId, `teste-007-${sufixo}`, `conselho007.${sufixo}@exemplo.com`],
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+       values ($1, $2, $3, 'Conselho', 'profissional', 'ativo', 'profissional', $4)`,
+      [usuarioId, `teste-007-${sufixo}`, `conselho007.${sufixo}@exemplo.com`, SEMENTE],
     );
     await cliente.query(
       `insert into profissional (
-         id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea
-       ) values ($1, $2, '225130', 'medicina', 'CRM', $3, 'RS', '', '', '')`,
-      [randomUUID(), usuarioId, numero],
+         id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea, cliente_id
+       ) values ($1, $2, '225130', 'medicina', 'CRM', $3, 'RS', '', '', '', $4)`,
+      [randomUUID(), usuarioId, numero, SEMENTE],
     );
   }
   try {

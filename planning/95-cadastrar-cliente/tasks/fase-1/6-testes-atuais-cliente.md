@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 3
 Depende de: 3
 Toca: `services/api/src/cadastro/cadastro.spec.ts`, `services/api/test/campanhas.test.ts`, `services/api/test/pacientes.test.ts`, `services/api/test/pacientes-contrato.test.ts`, `services/api/test/profissionais.test.ts`, `services/api/test/profissionais-contrato.test.ts`, `services/api/test/profissionais-foto.test.ts`, `services/api/test/unidades.test.ts`

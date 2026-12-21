@@ -9,7 +9,7 @@ import path from "node:path";
 import { test, before, after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { NestFactory } from "@nestjs/core";
-import { corpoCampanha } from "../../../packages/contracts/src/campanha.ts";
+import { corpoCampanhaCriacao } from "../../../packages/contracts/src/campanha.ts";
 import { ErroHttp } from "../src/auth/erro.ts";
 import { lerEu } from "../src/eu.ts";
 import { listarProfissionais } from "../src/profissionais/profissionais.service.ts";
@@ -23,15 +23,13 @@ import {
 import { minioDaCampanha } from "../src/campanhas/minio.ts";
 import { criarPool } from "../src/db/pool.ts";
 import { migrar, registrada } from "../src/db/migrate.ts";
+import { abrirBancoDescartavel } from "./banco-descartavel.ts";
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-function urlDoTeste() {
-  return (
-    process.env.DATABASE_URL ?? "postgresql://todasaude:todasaude@postgres:5432/todasaude"
-  ).replace("@postgres:", "@127.0.0.1:");
-}
+const SEMENTE = "95c1e000-0000-4000-8000-000000000095";
 
-const pool = criarPool(urlDoTeste());
+let banco: Awaited<ReturnType<typeof abrirBancoDescartavel>>;
+let pool: ReturnType<typeof criarPool>;
 const criados: string[] = [];
 
 const corpoBase = {
@@ -41,6 +39,7 @@ const corpoBase = {
   inicio: "2026-12-01",
   fim: "2026-12-31",
   exibirNaWeb: "false",
+  clienteId: SEMENTE,
 };
 
 const tokens = new Map<string, IdentidadeToken>();
@@ -148,13 +147,16 @@ async function criarOk(
   const campanha = await criarCampanha(
     { autorizacao: "Bearer gestao", corpo: { ...corpoBase, ...campos }, imagem },
     deps(arquivos, opcoes.poolUsado ?? pool),
-    corpoCampanha,
+    corpoCampanhaCriacao,
   );
   criados.push(campanha.id);
   return campanha;
 }
 
 before(async () => {
+  banco = await abrirBancoDescartavel("todasaude_cam96_");
+  pool = criarPool(banco.url);
+  await migrar(pool);
   const tabelas = await pool.query(
     `select to_regclass('public.schema_migracao') as migracao,
             to_regclass('public.usuario') as usuario`,
@@ -182,7 +184,6 @@ before(async () => {
     name: "Gestão Bloqueada",
     papeis: ["gestao"],
   });
-  await migrar(pool);
 });
 
 after(async () => {
@@ -192,6 +193,7 @@ after(async () => {
   );
   await pool.query("delete from usuario where conta_id like 'teste-campanha-%'");
   await pool.end();
+  if (banco) await banco.apagar();
 });
 
 test("salva sem imagem e a lista mostra o título", async () => {
@@ -236,7 +238,7 @@ test("exibir na web sem imagem não grava", async () => {
           corpo: { ...corpoBase, exibirNaWeb: "true" },
         },
         deps(arquivos),
-        corpoCampanha,
+        corpoCampanhaCriacao,
       ),
     );
     assert.equal(erro.status, 400);
@@ -256,7 +258,7 @@ test("campo de texto vazio não grava", async () => {
       criarCampanha(
         { autorizacao: "Bearer gestao", corpo: { ...corpoBase, titulo: "   " } },
         deps(arquivos),
-        corpoCampanha,
+        corpoCampanhaCriacao,
       ),
     );
     assert.equal(titulo.status, 400);
@@ -266,7 +268,7 @@ test("campo de texto vazio não grava", async () => {
       criarCampanha(
         { autorizacao: "Bearer gestao", corpo: { ...corpoBase, descricao: "" } },
         deps(arquivos),
-        corpoCampanha,
+        corpoCampanhaCriacao,
       ),
     );
     assert.equal(descricao.status, 400);
@@ -295,12 +297,12 @@ test("descrição de 4000 caracteres com quebras CRLF é normalizada e salva", a
 });
 
 test("texto longo recusa", () => {
-  const titulo = corpoCampanha.safeParse({ ...corpoBase, titulo: "a".repeat(121) });
+  const titulo = corpoCampanhaCriacao.safeParse({ ...corpoBase, titulo: "a".repeat(121) });
   assert.equal(titulo.success, false);
   if (!titulo.success) {
     assert.equal(titulo.error.issues[0]?.message, "Título aceita no máximo 120 caracteres.");
   }
-  const subtitulo = corpoCampanha.safeParse({ ...corpoBase, subtitulo: "b".repeat(161) });
+  const subtitulo = corpoCampanhaCriacao.safeParse({ ...corpoBase, subtitulo: "b".repeat(161) });
   assert.equal(subtitulo.success, false);
   if (!subtitulo.success) {
     assert.equal(subtitulo.error.issues[0]?.message, "Subtítulo aceita no máximo 160 caracteres.");
@@ -315,7 +317,7 @@ test("fim no mesmo dia recusa e fim anterior recusa; início no passado salva", 
         criarCampanha(
           { autorizacao: "Bearer gestao", corpo: { ...corpoBase, inicio: "2026-12-01", fim } },
           deps(arquivos),
-          corpoCampanha,
+          corpoCampanhaCriacao,
         ),
       );
       assert.equal(erro.status, 400, fim);
@@ -343,7 +345,7 @@ test("data vazia e data inválida nomeiam o campo", async () => {
       criarCampanha(
         { autorizacao: "Bearer gestao", corpo: { ...corpoBase, ...campos } },
         deps(arquivos),
-        corpoCampanha,
+        corpoCampanhaCriacao,
       ),
     );
     assert.equal(erro.status, 400, JSON.stringify(campos));
@@ -358,7 +360,7 @@ test("exibir na web ausente recusa", async () => {
     criarCampanha(
       { autorizacao: "Bearer gestao", corpo: semExibir },
       deps(arquivos),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     ),
   );
   assert.equal(erro.status, 400);
@@ -376,7 +378,7 @@ test("imagem grande demais recusa sem chamar o balde", async () => {
     criarCampanha(
       { autorizacao: "Bearer gestao", corpo: { ...corpoBase, exibirNaWeb: "true" }, imagem: { buffer: bytes } },
       deps(arquivos),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     ),
   );
   assert.equal(erro.status, 400);
@@ -401,7 +403,7 @@ test("imagem que não é imagem recusa", async () => {
           imagem: { buffer: bytes },
         },
         deps(arquivos),
-        corpoCampanha,
+        corpoCampanhaCriacao,
       ),
     );
     assert.equal(erro.status, 400);
@@ -492,7 +494,7 @@ test("minio fora não grava", async () => {
         imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
       },
       deps(arquivos),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     ),
   );
   assert.equal(erro.status, 503);
@@ -521,7 +523,7 @@ test("connect falho depois do upload apaga a imagem e responde 503", async () =>
         imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
       },
       deps(arquivos, poolSemConexao),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     ),
   );
   assert.equal(erro.status, 503);
@@ -559,7 +561,7 @@ test("commit falho apaga o objeto", async () => {
         imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
       },
       deps(arquivos, poolComFalha),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     ),
   );
   assert.equal(erro.status, 503);
@@ -581,7 +583,7 @@ test("commit falho apaga o objeto", async () => {
         imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
       },
       deps(arquivos, poolComFalha),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     ),
   );
   assert.equal(erroAoSair.status, 503);
@@ -620,7 +622,7 @@ test("falha ao gravar auditoria desfaz campanha e apaga objeto", async () => {
           imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
         },
         deps(arquivos, poolComFalhaNaAuditoria),
-        corpoCampanha,
+        corpoCampanhaCriacao,
       ),
     );
     assert.equal(erro.status, 503);
@@ -665,7 +667,7 @@ test("commit com erro sem linha grava apaga o objeto", async () => {
         imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
       },
       deps(arquivos, poolComFalhaNoCommit),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     ),
   );
   assert.equal(erro.status, 503);
@@ -701,7 +703,7 @@ test("commit com erro depois de gravar devolve a campanha e mantém o objeto", a
         imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
       },
       deps(arquivos, poolComCommitIncerto),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     );
     criados.push(campanha.id);
     assert.equal(campanha.titulo, titulo);
@@ -746,7 +748,7 @@ test("commit incerto sem imagem devolve a campanha", async () => {
         corpo: { ...corpoBase, titulo },
       },
       deps(arquivos, poolComCommitIncerto),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     );
     criados.push(campanha.id);
     assert.equal(campanha.titulo, titulo);
@@ -788,7 +790,7 @@ test("consulta incerta depois do commit mantém o objeto", async () => {
         imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
       },
       deps(arquivos, poolSemConsulta),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     ),
   );
   assert.equal(erro.status, 503);
@@ -808,7 +810,7 @@ test("outro papel não cadastra e não lista", async () => {
         imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
       },
       deps(arquivos),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     ),
   );
   assert.equal(cadastro.status, 403);
@@ -824,8 +826,8 @@ test("outro papel não cadastra e não lista", async () => {
 test("usuário bloqueado não acessa campanhas, profissionais nem /eu", async () => {
   const arquivos = arquivoFalso();
   await pool.query(
-    `insert into usuario (id, conta_id, email, nome, tipo, situacao)
-     values ($1, $2, $3, $4, 'administrador', 'bloqueado')
+    `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+     values ($1, $2, $3, $4, 'administrador', 'bloqueado', 'admin', null)
      on conflict (conta_id) do update set situacao = 'bloqueado'`,
     [
       randomUUID(),
@@ -843,7 +845,7 @@ test("usuário bloqueado não acessa campanhas, profissionais nem /eu", async ()
         imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
       },
       deps(arquivos),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     ),
   );
   assert.equal(cadastro.status, 403);
@@ -875,7 +877,7 @@ test("sem token não cadastra e não lista", async () => {
         imagem: { buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
       },
       deps(arquivos),
-      corpoCampanha,
+      corpoCampanhaCriacao,
     ),
   );
   assert.equal(cadastro.status, 401);
