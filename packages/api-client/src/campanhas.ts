@@ -48,7 +48,8 @@ export function listarCampanhas(base: string, token: string) {
   return pedir<Campanha[]>(base, "/campanhas", token);
 }
 
-export function criarCampanha(base: string, token: string, formulario: FormData) {
+export function criarCampanha(base: string, token: string, formulario: FormData, clienteId?: string) {
+  if (clienteId) formulario.set("clienteId", clienteId);
   return pedir<Campanha>(base, "/campanhas", token, { method: "POST", corpo: formulario });
 }
 

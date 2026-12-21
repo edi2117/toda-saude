@@ -34,6 +34,8 @@ export type Paciente = {
   situacao: "ativo" | "inativo";
   unidadeId: string | null;
   unidadeNome: string | null;
+  clienteId: string;
+  clienteNome: string;
   motivoInativacao: string | null;
   convenio: ConvenioPaciente | null;
   criadoEm: string;
@@ -196,7 +198,11 @@ export function obterPaciente(base: string, token: string, id: string) {
   return pedir<Paciente>(base, `/pacientes/${encodeURIComponent(id)}`, token);
 }
 
-export function criarPaciente(base: string, token: string, corpo: CorpoPacienteCliente) {
+export function criarPaciente(
+  base: string,
+  token: string,
+  corpo: CorpoPacienteCliente & { clienteId?: string },
+) {
   return pedir<Paciente>(base, "/pacientes", token, { method: "POST", corpo });
 }
 

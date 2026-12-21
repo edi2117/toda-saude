@@ -9,6 +9,8 @@ export type Unidade = {
   horarioDeFuncionamento: string;
   responsavel: string | null;
   fotoChave: string | null;
+  clienteId: string;
+  clienteNome: string;
   criadoEm: string;
 };
 
@@ -51,7 +53,8 @@ export function listarUnidades(base: string, token: string, q?: string) {
   return pedir<Unidade[]>(base, caminho, token);
 }
 
-export function criarUnidade(base: string, token: string, formulario: FormData) {
+export function criarUnidade(base: string, token: string, formulario: FormData, clienteId?: string) {
+  if (clienteId) formulario.set("clienteId", clienteId);
   return pedir<Unidade>(base, "/unidades", token, { method: "POST", corpo: formulario });
 }
 

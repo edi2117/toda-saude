@@ -51,10 +51,14 @@ async function pedir<T>(
   return { ok: true, status: resposta.status, corpo: json as T };
 }
 
-export function criarUsuario(base: string, token: string, corpo: unknown) {
+export function criarUsuario(base: string, token: string, corpo: unknown, clienteId?: string) {
+  const envio =
+    clienteId && corpo !== null && typeof corpo === "object" && !Array.isArray(corpo)
+      ? { ...(corpo as Record<string, unknown>), clienteId }
+      : corpo;
   return pedir<RespostaCriarUsuario>(base, "/gestao/usuarios", token, {
     method: "POST",
-    corpo,
+    corpo: envio,
   });
 }
 

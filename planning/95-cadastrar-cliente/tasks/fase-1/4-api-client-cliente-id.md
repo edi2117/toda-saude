@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 2
 Toca: `packages/api-client/src/clientes.ts`, `packages/api-client/src/index.ts`, `packages/api-client/src/pacientes.ts`, `packages/api-client/src/profissionais.ts`, `packages/api-client/src/unidades.ts`, `packages/api-client/src/campanhas.ts`, `packages/api-client/src/usuarios.ts`
@@ -33,9 +33,9 @@ Não altera tela, rota nem contrato. Não cria cliente pela API: `POST /clientes
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 

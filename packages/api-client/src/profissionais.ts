@@ -120,7 +120,11 @@ export function obterProfissional(base: string, token: string, id: string) {
   return pedir<FichaProfissional>(base, `/profissionais/${encodeURIComponent(id)}`, token);
 }
 
-export function criarProfissional(base: string, token: string, corpo: CorpoProfissional) {
+export function criarProfissional(
+  base: string,
+  token: string,
+  corpo: CorpoProfissional & { clienteId?: string },
+) {
   return pedir<FichaProfissional & { senhaTemporaria: string }>(base, "/profissionais", token, {
     method: "POST",
     corpo,
