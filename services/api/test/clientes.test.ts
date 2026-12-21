@@ -27,18 +27,31 @@ type ModuloNest = {
       arquivosUnidade: unknown;
       arquivosProfissional: unknown;
       arquivosPaciente: unknown;
+      arquivosCliente: unknown;
     }): unknown;
   };
 };
 
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32)]);
+const PNG = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.alloc(32),
+]);
+
+const objetos = new Map<string, { bytes: Buffer; tipo: string }>();
 const arquivos = {
-  async guardar() {},
-  async apagar() {},
-  async ler() {
-    return null;
+  async guardar({ chave, bytes, tipo }: { chave: string; bytes: Buffer; tipo: string }) {
+    objetos.set(chave, { bytes, tipo });
   },
-  async obter() {
-    return null;
+  async apagar({ chave }: { chave: string }) {
+    objetos.delete(chave);
+  },
+  async ler({ chave }: { chave: string }) {
+    const objeto = objetos.get(chave);
+    return objeto ? { bytes: objeto.bytes } : null;
+  },
+  async obter({ chave }: { chave: string }) {
+    return objetos.get(chave) ?? null;
   },
 };
 
@@ -152,14 +165,22 @@ function usuarioGestao(perfil: "admin" | "gestor", extras: Record<string, unknow
 
 async function pedir(
   caminho: string,
-  opcoes: { method?: string; corpo?: unknown; token?: string | null; multipart?: Record<string, string> } = {},
+  opcoes: {
+    method?: string;
+    corpo?: unknown;
+    token?: string | null;
+    multipart?: Record<string, string | Blob>;
+  } = {},
 ) {
   const headers: Record<string, string> = {};
   if (opcoes.token !== null) headers.authorization = `Bearer ${opcoes.token ?? "tok-admin"}`;
   let body: string | FormData | undefined;
   if (opcoes.multipart) {
     const formulario = new FormData();
-    for (const [chave, valor] of Object.entries(opcoes.multipart)) formulario.set(chave, valor);
+    for (const [chave, valor] of Object.entries(opcoes.multipart)) {
+      if (typeof valor === "string") formulario.set(chave, valor);
+      else formulario.set(chave, valor, "foto.jpg");
+    }
     body = formulario;
   } else if (opcoes.corpo !== undefined) {
     headers["content-type"] = "application/json";
@@ -170,9 +191,33 @@ async function pedir(
     headers,
     body,
   });
+  const tipo = resposta.headers.get("content-type") ?? "";
+  if (tipo.startsWith("image/")) {
+    const bytes = Buffer.from(await resposta.arrayBuffer());
+    return { status: resposta.status, json: null, headers: resposta.headers, bytes };
+  }
   const texto = await resposta.text();
-  const json = texto ? JSON.parse(texto) : null;
-  return { status: resposta.status, json };
+  let json: unknown = null;
+  if (texto) {
+    try {
+      json = JSON.parse(texto);
+    } catch {
+      json = texto;
+    }
+  }
+  return { status: resposta.status, json, headers: resposta.headers, bytes: Buffer.from(texto) };
+}
+
+function corpoCliente(extras: Record<string, string | Blob> = {}) {
+  return {
+    nome: "Cliente Novo",
+    tipo: "empresa",
+    endereco: "Rua do Cliente, 10",
+    telefone: "1133331212",
+    email: `cliente.${randomUUID()}@teste.local`,
+    imagem: new Blob([JPEG], { type: "image/jpeg" }),
+    ...extras,
+  };
 }
 
 async function subirNest() {
@@ -199,6 +244,7 @@ async function subirNest() {
       arquivosUnidade: arquivos,
       arquivosProfissional: arquivos,
       arquivosPaciente: arquivos,
+      arquivosCliente: arquivos,
     }) as never,
     { logger: ["error"] },
   );
@@ -224,6 +270,18 @@ before(async () => {
     email: "gestor.c96@teste.local",
     name: "Gestor C96",
     papeis: ["gestao_unidade"],
+  });
+  tokens.set("tok-profissional", {
+    sub: "prof-c97",
+    email: "prof.c97@teste.local",
+    name: "Prof C97",
+    papeis: ["profissional"],
+  });
+  tokens.set("tok-paciente", {
+    sub: "pac-c97",
+    email: "pac.c97@teste.local",
+    name: "Pac C97",
+    papeis: ["cidadao"],
   });
   saidaNest = await subirNest();
 });
@@ -522,7 +580,222 @@ test("alteração com clienteId, unidade de outro cliente e gestor", async () =>
   assert.equal(proprio.status, 201);
   const ficha = await pool.query<{ cliente_id: string }>(
     "select cliente_id from paciente where id = $1",
-    [proprio.json.ficha.id],
+    [(proprio.json as { ficha: { id: string } }).ficha.id],
   );
   assert.equal(ficha.rows[0]?.cliente_id, SEMENTE);
+});
+
+test("POST /clientes cria com foto e GET devolve a ficha", async () => {
+  const antes = await pool.query<{ n: number }>("select count(*)::int as n from cliente");
+  const criado = await pedir("/clientes", { method: "POST", multipart: corpoCliente() });
+  assert.equal(criado.status, 201);
+  const corpo = criado.json as {
+    id: string;
+    nome: string;
+    tipo: string;
+    endereco: string;
+    telefone: string;
+    email: string;
+    fotoChave: string;
+  };
+  assert.equal(corpo.nome, "Cliente Novo");
+  assert.equal(corpo.tipo, "empresa");
+  assert.ok(corpo.fotoChave.startsWith(`cliente/${corpo.id}/`));
+  const depois = await pool.query<{ n: number }>("select count(*)::int as n from cliente");
+  assert.equal(depois.rows[0]!.n, antes.rows[0]!.n + 1);
+
+  const ficha = await pedir(`/clientes/${corpo.id}`);
+  assert.equal(ficha.status, 200);
+  assert.equal((ficha.json as { id: string }).id, corpo.id);
+
+  const foto = await pedir(`/clientes/${corpo.id}/foto`);
+  assert.equal(foto.status, 200);
+  assert.equal(foto.headers.get("cache-control"), "private, no-store");
+  assert.equal(foto.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(foto.headers.get("content-type"), "image/jpeg");
+});
+
+test("POST /clientes recusa campos e imagem inválidos sem gravar", async () => {
+  const antes = await pool.query<{ n: number }>("select count(*)::int as n from cliente");
+  const objetosAntes = objetos.size;
+
+  const semNome = await pedir("/clientes", {
+    method: "POST",
+    multipart: corpoCliente({ nome: "" }),
+  });
+  assert.equal(semNome.status, 400);
+
+  const semEndereco = await pedir("/clientes", {
+    method: "POST",
+    multipart: corpoCliente({ endereco: "" }),
+  });
+  assert.equal(semEndereco.status, 400);
+
+  const semTelefone = await pedir("/clientes", {
+    method: "POST",
+    multipart: corpoCliente({ telefone: "" }),
+  });
+  assert.equal(semTelefone.status, 400);
+
+  const semEmail = await pedir("/clientes", {
+    method: "POST",
+    multipart: corpoCliente({ email: "" }),
+  });
+  assert.equal(semEmail.status, 400);
+
+  const emailInvalido = await pedir("/clientes", {
+    method: "POST",
+    multipart: corpoCliente({ email: "nao-e-email" }),
+  });
+  assert.equal(emailInvalido.status, 400);
+
+  const nomeLongo = await pedir("/clientes", {
+    method: "POST",
+    multipart: corpoCliente({ nome: "n".repeat(121) }),
+  });
+  assert.equal(nomeLongo.status, 400);
+
+  const semFoto = await pedir("/clientes", {
+    method: "POST",
+    multipart: {
+      nome: "Sem Foto",
+      tipo: "empresa",
+      endereco: "Rua 1",
+      telefone: "1133331212",
+      email: `sem.foto.${randomUUID()}@teste.local`,
+    },
+  });
+  assert.equal(semFoto.status, 400);
+  assert.equal((semFoto.json as { mensagem: string }).mensagem, "Envie a foto.");
+
+  const imagemRuim = await pedir("/clientes", {
+    method: "POST",
+    multipart: corpoCliente({
+      imagem: new Blob([Buffer.from("<svg>")], { type: "image/svg+xml" }),
+    }),
+  });
+  assert.equal(imagemRuim.status, 400);
+
+  const grande = Buffer.concat([JPEG, Buffer.alloc(5_000_001)]);
+  const imagemGrande = await pedir("/clientes", {
+    method: "POST",
+    multipart: corpoCliente({
+      imagem: new Blob([grande], { type: "image/jpeg" }),
+    }),
+  });
+  assert.notEqual(imagemGrande.status, 201);
+  assert.ok(imagemGrande.status === 400 || imagemGrande.status === 413);
+
+  const depois = await pool.query<{ n: number }>("select count(*)::int as n from cliente");
+  assert.equal(depois.rows[0]!.n, antes.rows[0]!.n);
+  assert.equal(objetos.size, objetosAntes);
+});
+
+test("POST /clientes aceita nomes iguais", async () => {
+  const um = await pedir("/clientes", {
+    method: "POST",
+    multipart: corpoCliente({ nome: "Mesmo Nome", email: `igual.1.${randomUUID()}@teste.local` }),
+  });
+  const dois = await pedir("/clientes", {
+    method: "POST",
+    multipart: corpoCliente({ nome: "Mesmo Nome", email: `igual.2.${randomUUID()}@teste.local` }),
+  });
+  assert.equal(um.status, 201);
+  assert.equal(dois.status, 201);
+  assert.notEqual((um.json as { id: string }).id, (dois.json as { id: string }).id);
+});
+
+test("PATCH da semente preenche, troca foto e recusa voltar a vazio", async () => {
+  const preenchido = await pedir(`/clientes/${SEMENTE}`, {
+    method: "PATCH",
+    multipart: {
+      nome: "Município de São Paulo",
+      tipo: "municipio",
+      endereco: "Av. Paulista, 1",
+      telefone: "1133330000",
+      email: "semente@teste.local",
+      imagem: new Blob([PNG], { type: "image/png" }),
+    },
+  });
+  assert.equal(preenchido.status, 200);
+  const corpo = preenchido.json as {
+    endereco: string;
+    telefone: string;
+    email: string;
+    fotoChave: string;
+  };
+  assert.equal(corpo.endereco, "Av. Paulista, 1");
+  assert.equal(corpo.telefone, "1133330000");
+  assert.equal(corpo.email, "semente@teste.local");
+  assert.ok(corpo.fotoChave);
+  const chaveAntes = corpo.fotoChave;
+
+  const troca = await pedir(`/clientes/${SEMENTE}`, {
+    method: "PATCH",
+    multipart: {
+      nome: "Município de São Paulo",
+      tipo: "municipio",
+      endereco: "Av. Paulista, 1",
+      telefone: "1133330000",
+      email: "semente@teste.local",
+      imagem: new Blob([JPEG], { type: "image/jpeg" }),
+    },
+  });
+  assert.equal(troca.status, 200);
+  const chaveNova = (troca.json as { fotoChave: string }).fotoChave;
+  assert.notEqual(chaveNova, chaveAntes);
+  assert.equal(objetos.has(chaveAntes), false);
+  assert.equal(objetos.has(chaveNova), true);
+
+  const vazio = await pedir(`/clientes/${SEMENTE}`, {
+    method: "PATCH",
+    multipart: {
+      nome: "Município de São Paulo",
+      tipo: "municipio",
+      endereco: "",
+      telefone: "1133330000",
+      email: "semente@teste.local",
+    },
+  });
+  assert.equal(vazio.status, 400);
+  const noBanco = await pool.query<{ endereco: string | null; foto_chave: string | null }>(
+    "select endereco, foto_chave from cliente where id = $1",
+    [SEMENTE],
+  );
+  assert.equal(noBanco.rows[0]?.endereco, "Av. Paulista, 1");
+  assert.equal(noBanco.rows[0]?.foto_chave, chaveNova);
+});
+
+test("gestor, profissional e paciente recebem 403 ao criar e alterar cliente", async () => {
+  const criado = await pedir("/clientes", { method: "POST", multipart: corpoCliente() });
+  assert.equal(criado.status, 201);
+  const id = (criado.json as { id: string }).id;
+  const antes = await pool.query<{ n: number }>("select count(*)::int as n from cliente");
+
+  for (const token of ["tok-gestor", "tok-profissional", "tok-paciente"] as const) {
+    const criar = await pedir("/clientes", {
+      method: "POST",
+      token,
+      multipart: corpoCliente({ email: `${token}.${randomUUID()}@teste.local` }),
+    });
+    assert.equal(criar.status, 403, token);
+
+    const alterar = await pedir(`/clientes/${id}`, {
+      method: "PATCH",
+      token,
+      multipart: {
+        nome: "Hack",
+        tipo: "empresa",
+        endereco: "Rua X",
+        telefone: "11999999999",
+        email: `hack.${randomUUID()}@teste.local`,
+      },
+    });
+    assert.equal(alterar.status, 403, token);
+  }
+
+  const depois = await pool.query<{ n: number }>("select count(*)::int as n from cliente");
+  assert.equal(depois.rows[0]!.n, antes.rows[0]!.n);
+  const nome = await pool.query<{ nome: string }>("select nome from cliente where id = $1", [id]);
+  assert.equal(nome.rows[0]?.nome, "Cliente Novo");
 });

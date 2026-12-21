@@ -1151,7 +1151,15 @@ async function carregarModuloNest(): Promise<ModuloNest> {
 async function subirNest(arquivos: ArquivoFalso) {
   const { AppModule } = await carregarModuloNest();
   const app = await NestFactory.create(
-    AppModule.register({ pool, portas, arquivos: arquivos.arquivos }) as never,
+    AppModule.register({
+      pool,
+      portas,
+      arquivos: arquivos.arquivos,
+      arquivosUnidade: arquivos.arquivos,
+      arquivosProfissional: arquivos.arquivos,
+      arquivosPaciente: arquivos.arquivos,
+      arquivosCliente: arquivos.arquivos,
+    }) as never,
     { logger: false },
   );
   await app.listen(0, "127.0.0.1");
