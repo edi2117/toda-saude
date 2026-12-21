@@ -1,7 +1,7 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 1, 2
-Toca: `services/api/src/clientes/`, `services/api/src/app.module.ts`, `services/api/src/auth/guard.ts`, `services/api/src/auth/guard-admin-gestor.ts`, `services/api/src/pacientes/paciente.service.ts`, `services/api/src/pacientes/paciente.controller.ts`, `services/api/src/profissionais/criar.ts`, `services/api/src/profissionais/profissionais.controller.ts`, `services/api/src/usuarios/usuarios.service.ts`, `services/api/src/usuarios/usuarios.controller.ts`, `services/api/src/unidades/unidade.service.ts`, `services/api/src/unidades/unidade.controller.ts`, `services/api/src/campanhas/campanhas.service.ts`, `services/api/src/campanhas/campanhas.controller.ts`, `services/api/test/clientes.test.ts`, `dev/semente/unidades.mjs`, `dev/semente/campanhas.mjs`, `dev/semente/pacientes.mjs`
+Toca: `services/api/src/clientes/`, `services/api/src/app.module.ts`, `services/api/src/auth/guard.ts`, `services/api/src/auth/guard-admin-gestor.ts`, `services/api/src/auth/validar.controller.ts`, `services/api/src/pacientes/paciente.service.ts`, `services/api/src/pacientes/paciente.controller.ts`, `services/api/src/profissionais/criar.ts`, `services/api/src/profissionais/profissionais.controller.ts`, `services/api/src/usuarios/usuarios.service.ts`, `services/api/src/usuarios/usuarios.controller.ts`, `services/api/src/unidades/unidade.service.ts`, `services/api/src/unidades/unidade.controller.ts`, `services/api/src/campanhas/campanhas.service.ts`, `services/api/src/campanhas/campanhas.controller.ts`, `services/api/test/clientes.test.ts`, `dev/semente/unidades.mjs`, `dev/semente/campanhas.mjs`, `dev/semente/pacientes.mjs`
 Camada: back
 
 # Task 3: GET /clientes e inserts com cliente
@@ -38,6 +38,8 @@ Parte do admin em `### Cadastros existentes` e só `GET /clientes` de `### API d
 
 `GET /clientes` nesta fase atende o admin com o guard que `origin/dev` já usa para a gestão. Não abre login de gestor.
 
+Emenda 2026-12-21: `ValidarController` passa a injetar `POOL` e `PORTAS` e o factory sai de `app.module.ts`, sem mudar a resposta de `POST /v1/auth/validar` de `origin/dev`. Sem isso a API desta branch não sobe e o teste HTTP desta task não roda.
+
 Fora: `POST`, `PATCH` e foto de cliente; menu; `escopoDoCliente` nas listas; 409 do gestor; primeira senha; ajuste das suítes antigas (task 6). A lista do gestor filtrada por cliente fica na fase 3.
 
 O teste novo `services/api/test/clientes.test.ts` cobre o que esta fase fecha na API: `GET /clientes` do admin devolve a semente; os `POST` sem `clienteId` e com id inexistente respondem 400 e não chamam `criarUsuario`; cada criação grava `cliente_id` e `perfil`; `POST /gestao/usuarios` cobre gestor com cliente, admin sem cliente e falta do id; o primeiro `GET /eu` de admin sem linha local grava o admin. Os casos de criar e editar cliente ficam na fase 2.
@@ -51,9 +53,9 @@ A suíte usa `services/api/test/banco-descartavel.ts`, aplica a 010 nesse banco 
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 

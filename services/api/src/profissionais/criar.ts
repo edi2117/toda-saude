@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { ErroHttp } from "../auth/erro.ts";
 import type { Dependencias } from "../auth/guard.ts";
 import { exigirGestao } from "../auth/guard.ts";
+import { resolverClienteDoCadastro } from "../clientes/clientes.service.ts";
 import { derivarCbo } from "./cbo.ts";
 
 const ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
@@ -38,6 +39,7 @@ export type Corpo = {
   cnpj: string;
   tipoVinculo: string;
   cargaHoraria: number | null;
+  clienteId?: string;
 };
 
 function nuloSeVazio(valor: string): string | null {
@@ -118,12 +120,22 @@ export function senhaTemporaria(): string {
 const importarModulo = new Function(
   "especificador",
   "return import(especificador)",
-) as (especificador: string) => Promise<{ corpoProfissional: EsquemaCorpo }>;
+) as (especificador: string) => Promise<{
+  corpoProfissional: EsquemaCorpo;
+  corpoProfissionalCriacao: EsquemaCorpo;
+}>;
 
 export function carregarCorpoProfissional(diretorio: string): Promise<EsquemaCorpo> {
   const arquivo = path.resolve(diretorio, "../../../../packages/contracts/src/profissional.ts");
   return importarModulo(pathToFileURL(arquivo).href).then(
     (modulo) => modulo.corpoProfissional,
+  );
+}
+
+export function carregarCorpoProfissionalCriacao(diretorio: string): Promise<EsquemaCorpo> {
+  const arquivo = path.resolve(diretorio, "../../../../packages/contracts/src/profissional.ts");
+  return importarModulo(pathToFileURL(arquivo).href).then(
+    (modulo) => modulo.corpoProfissionalCriacao,
   );
 }
 
@@ -138,6 +150,11 @@ export async function criarProfissional(
     throw new ErroHttp(400, lido.error.issues[0]?.message ?? "Preencha Nome.");
   }
   const corpo = lido.data;
+  const clienteId = await resolverClienteDoCadastro(
+    deps.pool,
+    { perfil: "admin", clienteId: null },
+    corpo.clienteId,
+  );
   const derivado = derivarCbo(corpo.cbo);
   if (!derivado) {
     throw new ErroHttp(400, "CBO fora do catálogo.");
@@ -190,21 +207,21 @@ export async function criarProfissional(
   try {
     await cliente.query("begin");
     await cliente.query(
-      `insert into usuario (id, conta_id, email, nome, tipo, situacao)
-       values ($1, $2, $3, $4, 'profissional', 'convite_pendente')`,
-      [usuarioId, loginId, email, corpo.nome],
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+       values ($1, $2, $3, $4, 'profissional', 'convite_pendente', 'profissional', $5)`,
+      [usuarioId, loginId, email, corpo.nome, clienteId],
     );
     await cliente.query(
       `insert into profissional (
          id, usuario_id, cbo, papel, conselho, numero_conselho, uf_conselho, unidade, equipe, microarea,
          cpf, cns, nascimento, sexo, cor, etnia, naturalidade, nacionalidade, escolaridade,
          telefone, cep, logradouro, numero, complemento, bairro, municipio, uf,
-         cnes, cnpj, tipo_vinculo, carga_horaria
+         cnes, cnpj, tipo_vinculo, carga_horaria, cliente_id
        ) values (
          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
          $11, $12, $13, $14, $15, $16, $17, $18, $19,
          $20, $21, $22, $23, $24, $25, $26, $27,
-         $28, $29, $30, $31
+         $28, $29, $30, $31, $32
        )`,
       [
         profissionalId,
@@ -238,6 +255,7 @@ export async function criarProfissional(
         nuloSeVazio(corpo.cnpj),
         nuloSeVazio(corpo.tipoVinculo),
         corpo.cargaHoraria,
+        clienteId,
       ],
     );
     await cliente.query("commit");

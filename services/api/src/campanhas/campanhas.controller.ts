@@ -23,7 +23,7 @@ import { ARQUIVOS_CAMPANHA, type PortasArquivo } from "./arquivos.ts";
 import { CampanhaGuard } from "./campanha.guard.ts";
 import {
   type ArquivoRecebido,
-  carregarCorpoCampanha,
+  carregarCorpoCampanhaCriacao,
   criarCampanha,
   lerImagemCampanha,
   listarCampanhas,
@@ -58,7 +58,7 @@ export class CampanhasController {
   @UseGuards(CampanhaGuard)
   @UseInterceptors(
     FileInterceptor("imagem", {
-      limits: { fileSize: 5_000_000, files: 1, fields: 6, fieldSize: 40_000, parts: 7 },
+      limits: { fileSize: 5_000_000, files: 1, fields: 7, fieldSize: 40_000, parts: 8 },
     }),
   )
   @UseFilters(ImagemInvalidaFilter)
@@ -68,7 +68,7 @@ export class CampanhasController {
     @Headers("authorization") autorizacao?: string,
   ) {
     return this.chamar(async () => {
-      const esquema = await carregarCorpoCampanha(__dirname);
+      const esquema = await carregarCorpoCampanhaCriacao(__dirname);
       return criarCampanha({ autorizacao, corpo, imagem }, this.deps(), esquema);
     });
   }

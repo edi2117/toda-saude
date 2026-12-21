@@ -4,7 +4,8 @@ import { pathToFileURL } from "node:url";
 import { Logger } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
-import { type Dependencias, exigirGestao } from "../auth/guard.ts";
+import { type Dependencias, exigirGestao, recusarClienteIdNaAlteracao } from "../auth/guard.ts";
+import { resolverClienteDoCadastro } from "../clientes/clientes.service.ts";
 import type { PortasArquivo } from "./unidade.arquivos.ts";
 
 const SEM_PERMISSAO = "Sem permissão para cadastrar unidade.";
@@ -15,7 +16,7 @@ export type EsquemaCorpoUnidade = {
   safeParse(
     valor: unknown,
   ):
-    | { success: true; data: { nome: string; endereco: string; telefone: string; email: string; horarioDeFuncionamento: string; responsavel: string | null; removerFoto: "true" | null } }
+    | { success: true; data: { nome: string; endereco: string; telefone: string; email: string; horarioDeFuncionamento: string; responsavel: string | null; removerFoto: "true" | null; clienteId?: string } }
     | { success: false; error: { issues: { message?: string }[] } };
 };
 
@@ -30,18 +31,30 @@ export type Unidade = {
   horarioDeFuncionamento: string;
   responsavel: string | null;
   fotoChave: string | null;
+  clienteId: string;
+  clienteNome: string;
   criadoEm: string;
 };
 
 const importarModulo = new Function(
   "especificador",
   "return import(especificador)",
-) as (especificador: string) => Promise<{ corpoUnidade: EsquemaCorpoUnidade }>;
+) as (especificador: string) => Promise<{
+  corpoUnidade: EsquemaCorpoUnidade;
+  corpoUnidadeCriacao: EsquemaCorpoUnidade;
+}>;
 
 export function carregarCorpoUnidade(diretorio: string): Promise<EsquemaCorpoUnidade> {
   const arquivo = path.resolve(diretorio, "../../../../packages/contracts/src/unidade.ts");
   return importarModulo(pathToFileURL(arquivo).href).then(
     (modulo) => modulo.corpoUnidade,
+  );
+}
+
+export function carregarCorpoUnidadeCriacao(diretorio: string): Promise<EsquemaCorpoUnidade> {
+  const arquivo = path.resolve(diretorio, "../../../../packages/contracts/src/unidade.ts");
+  return importarModulo(pathToFileURL(arquivo).href).then(
+    (modulo) => modulo.corpoUnidadeCriacao,
   );
 }
 
@@ -99,17 +112,20 @@ export async function listarUnidades(
   if (texto === "") {
     const linhas = await deps.pool.query<Unidade>(
       `select
-         id,
-         nome,
-         endereco,
-         telefone,
-         email,
-         horario_de_funcionamento as "horarioDeFuncionamento",
-         responsavel,
-         foto_chave as "fotoChave",
-         to_char(criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
-       from unidade
-       order by nome, id`,
+         u.id,
+         u.nome,
+         u.endereco,
+         u.telefone,
+         u.email,
+         u.horario_de_funcionamento as "horarioDeFuncionamento",
+         u.responsavel,
+         u.foto_chave as "fotoChave",
+         u.cliente_id as "clienteId",
+         c.nome as "clienteNome",
+         to_char(u.criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
+       from unidade u
+       join cliente c on c.id = u.cliente_id
+       order by u.nome, u.id`,
     );
     return linhas.rows;
   }
@@ -119,18 +135,21 @@ export async function listarUnidades(
     ` like '%' || translate(lower(normalize($1, NFC)), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn') || '%' escape '\\'`;
   const linhas = await deps.pool.query<Unidade>(
     `select
-       id,
-       nome,
-       endereco,
-       telefone,
-       email,
-       horario_de_funcionamento as "horarioDeFuncionamento",
-       responsavel,
-       foto_chave as "fotoChave",
-       to_char(criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
-     from unidade
-     where ${dobra("nome")}
-     order by nome, id`,
+       u.id,
+       u.nome,
+       u.endereco,
+       u.telefone,
+       u.email,
+       u.horario_de_funcionamento as "horarioDeFuncionamento",
+       u.responsavel,
+       u.foto_chave as "fotoChave",
+       u.cliente_id as "clienteId",
+       c.nome as "clienteNome",
+       to_char(u.criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
+     from unidade u
+     join cliente c on c.id = u.cliente_id
+     where ${dobra("u.nome")}
+     order by u.nome, u.id`,
     [trecho],
   );
   return linhas.rows;
@@ -144,16 +163,20 @@ export async function obterUnidade(
   await exigirGestao(autorizacao, deps, SEM_PERMISSAO);
   const linhas = await deps.pool.query<Unidade>(
     `select
-       id,
-       nome,
-       endereco,
-       telefone,
-       email,
-       horario_de_funcionamento as "horarioDeFuncionamento",
-       responsavel,
-       foto_chave as "fotoChave",
-       to_char(criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
-     from unidade where id = $1`,
+       u.id,
+       u.nome,
+       u.endereco,
+       u.telefone,
+       u.email,
+       u.horario_de_funcionamento as "horarioDeFuncionamento",
+       u.responsavel,
+       u.foto_chave as "fotoChave",
+       u.cliente_id as "clienteId",
+       c.nome as "clienteNome",
+       to_char(u.criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
+     from unidade u
+     join cliente c on c.id = u.cliente_id
+     where u.id = $1`,
     [id],
   );
   const linha = linhas.rows[0];
@@ -173,6 +196,11 @@ export async function criarUnidade(
     throw new ErroHttp(400, lido.error.issues[0]?.message ?? "Preencha Nome.");
   }
   const corpo = lido.data;
+  const clienteId = await resolverClienteDoCadastro(
+    deps.pool,
+    { perfil: "admin", clienteId: null },
+    corpo.clienteId,
+  );
 
   const repetido = await deps.pool.query<{ id: string }>(
     "select id from unidade where email = $1",
@@ -226,8 +254,8 @@ export async function criarUnidade(
     await cliente.query("begin");
     await cliente.query(
       `insert into unidade (
-         id, nome, endereco, telefone, email, horario_de_funcionamento, responsavel, foto_chave
-       ) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+         id, nome, endereco, telefone, email, horario_de_funcionamento, responsavel, foto_chave, cliente_id
+       ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         id,
         corpo.nome,
@@ -237,6 +265,7 @@ export async function criarUnidade(
         corpo.horarioDeFuncionamento,
         corpo.responsavel,
         chave,
+        clienteId,
       ],
     );
     await cliente.query(
@@ -264,16 +293,20 @@ export async function criarUnidade(
       try {
         const resultado = await deps.pool.query<Unidade>(
           `select
-             id,
-             nome,
-             endereco,
-             telefone,
-             email,
-             horario_de_funcionamento as "horarioDeFuncionamento",
-             responsavel,
-             foto_chave as "fotoChave",
-             to_char(criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
-           from unidade where id = $1`,
+             u.id,
+             u.nome,
+             u.endereco,
+             u.telefone,
+             u.email,
+             u.horario_de_funcionamento as "horarioDeFuncionamento",
+             u.responsavel,
+             u.foto_chave as "fotoChave",
+             u.cliente_id as "clienteId",
+             c.nome as "clienteNome",
+             to_char(u.criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
+           from unidade u
+           join cliente c on c.id = u.cliente_id
+           where u.id = $1`,
           [id],
         );
         existente = resultado.rows[0] ?? null;
@@ -311,6 +344,8 @@ export async function criarUnidade(
     horarioDeFuncionamento: corpo.horarioDeFuncionamento,
     responsavel: corpo.responsavel,
     fotoChave: chave,
+    clienteId,
+    clienteNome: (await deps.pool.query<{ nome: string }>("select nome from cliente where id = $1", [clienteId])).rows[0]?.nome ?? "",
     criadoEm: new Date().toISOString(),
   };
 }
@@ -321,6 +356,7 @@ export async function atualizarUnidade(
   esquema: EsquemaCorpoUnidade,
 ): Promise<Unidade> {
   const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  recusarClienteIdNaAlteracao(pedido.corpo);
 
   const lido = esquema.safeParse(pedido.corpo);
   if (!lido.success) {
@@ -337,16 +373,20 @@ export async function atualizarUnidade(
     await cliente.query("begin");
     const atual = await cliente.query<Unidade>(
       `select
-         id,
-         nome,
-         endereco,
-         telefone,
-         email,
-         horario_de_funcionamento as "horarioDeFuncionamento",
-         responsavel,
-         foto_chave as "fotoChave",
-         to_char(criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
-       from unidade where id = $1 for update`,
+         u.id,
+         u.nome,
+         u.endereco,
+         u.telefone,
+         u.email,
+         u.horario_de_funcionamento as "horarioDeFuncionamento",
+         u.responsavel,
+         u.foto_chave as "fotoChave",
+         u.cliente_id as "clienteId",
+         c.nome as "clienteNome",
+         to_char(u.criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
+       from unidade u
+       join cliente c on c.id = u.cliente_id
+       where u.id = $1 for update of u`,
       [pedido.id],
     );
     const linha = atual.rows[0];
@@ -451,6 +491,8 @@ export async function atualizarUnidade(
       horarioDeFuncionamento: corpo.horarioDeFuncionamento,
       responsavel: corpo.responsavel,
       fotoChave: chaveNova,
+      clienteId: linha.clienteId,
+      clienteNome: linha.clienteNome,
       criadoEm: linha.criadoEm,
     };
   } catch (erro) {

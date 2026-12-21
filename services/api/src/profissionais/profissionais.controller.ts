@@ -29,7 +29,7 @@ import {
   lerFotoProfissional,
   removerFotoProfissional,
 } from "./foto.ts";
-import { carregarCorpoProfissional, criarProfissional } from "./criar.ts";
+import { carregarCorpoProfissional, carregarCorpoProfissionalCriacao, criarProfissional } from "./criar.ts";
 import {
   atualizarProfissional,
   emitirSenhaTemporaria,
@@ -49,7 +49,7 @@ export class ProfissionaisController {
   @HttpCode(201)
   criar(@Body() corpo: unknown, @Headers("authorization") autorizacao?: string) {
     return this.chamar(async () => {
-      const esquema = await carregarCorpoProfissional(__dirname);
+      const esquema = await carregarCorpoProfissionalCriacao(__dirname);
       return criarProfissional({ autorizacao, corpo }, this.deps(), esquema);
     });
   }

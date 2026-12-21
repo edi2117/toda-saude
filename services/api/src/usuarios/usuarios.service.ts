@@ -4,6 +4,10 @@ import { pathToFileURL } from "node:url";
 import type { Pool, PoolClient } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
 import { exigirAdminOuGestor, verificarPermissaoCriar, verificarPermissaoInativar } from "../auth/guard-admin-gestor.ts";
+import {
+  recusarClienteDoAdministrador,
+  resolverClienteDoCadastro,
+} from "../clientes/clientes.service.ts";
 import { perfilParaPapel, derivarPapelProfissional } from "../auth/perfil-mapper.ts";
 import type { PortasAutenticacao } from "../auth/portas.ts";
 import type { Dependencias } from "../auth/guard.ts";
@@ -21,6 +25,7 @@ export type CorpoComum = {
   sexo: "M" | "F" | "O";
   telefone: string;
   email: string;
+  clienteId?: string;
 };
 
 export type CorpoPaciente = CorpoComum & {
@@ -87,12 +92,12 @@ function senhaTemporaria(): string {
 const importarModulo = new Function(
   "especificador",
   "return import(especificador)",
-) as (especificador: string) => Promise<{ corpoUsuario: any }>;
+) as (especificador: string) => Promise<{ corpoUsuarioCriacao: any }>;
 
 export function carregarCorpoUsuario(diretorio: string): Promise<any> {
   const arquivo = path.resolve(diretorio, "../../../../packages/contracts/src/usuarios.ts");
   return importarModulo(pathToFileURL(arquivo).href).then(
-    (modulo) => modulo.corpoUsuario,
+    (modulo) => modulo.corpoUsuarioCriacao,
   );
 }
 
@@ -163,6 +168,17 @@ export async function criarUsuario(
   const email = corpo.email.toLowerCase();
 
   await verificarPermissaoCriar(ator.perfil as Perfil, corpo.perfil);
+
+  let clienteId: string | null = null;
+  if (corpo.perfil === "admin") {
+    recusarClienteDoAdministrador(corpo.clienteId);
+  } else {
+    clienteId = await resolverClienteDoCadastro(
+      deps.pool,
+      { perfil: ator.perfil === "gestor" ? "gestor" : "admin", clienteId: ator.clienteId },
+      corpo.clienteId,
+    );
+  }
 
   const repetido = await deps.pool.query<{ tipo: string }>(
     "select tipo from usuario where lower(email) = $1",
@@ -239,9 +255,9 @@ export async function criarUsuario(
     await cliente.query("begin");
 
     await cliente.query(
-      `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil)
-       values ($1, $2, $3, $4, $5, 'ativo', $6)`,
-      [usuarioId, contaId, email, corpo.nome, tipoLegadoDoPerfil(corpo.perfil), corpo.perfil],
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+       values ($1, $2, $3, $4, $5, 'ativo', $6, $7)`,
+      [usuarioId, contaId, email, corpo.nome, tipoLegadoDoPerfil(corpo.perfil), corpo.perfil, clienteId],
     );
 
     if (corpo.perfil === "paciente") {
@@ -251,12 +267,12 @@ export async function criarUsuario(
            id, usuario_id, nome, nascimento, cpf, telefone, email,
            logradouro, numero, complemento, bairro, municipio, uf,
            cns, tipo_sanguineo, foto_chave, origem, situacao, unidade_id,
-           motivo_inativacao, inativado_em, inativado_por
+           motivo_inativacao, inativado_em, inativado_por, cliente_id
          ) values (
            $1, $2, $3, $4, $5, $6, $7,
            $8, $9, $10, $11, $12, $13,
            $14, null, null, 'equipe', 'ativo', null,
-           null, null, null
+           null, null, null, $15
          )`,
         [
           fichaId,
@@ -273,6 +289,7 @@ export async function criarUsuario(
           corpo.municipio,
           corpo.uf,
           corpo.cns,
+          clienteId,
         ],
       );
       fichaSituacao = "ativo";
@@ -285,13 +302,13 @@ export async function criarUsuario(
            unidade, equipe, microarea, cpf, cns, nascimento, sexo, cor, etnia,
            naturalidade, nacionalidade, escolaridade, telefone, cep, logradouro,
            numero, complemento, bairro, municipio, uf, cnes, cnpj,
-           tipo_vinculo, carga_horaria
+           tipo_vinculo, carga_horaria, cliente_id
          ) values (
            $1, $2, $3, $4, $5, $6, $7,
            $8, $9, $10, $11, $12, $13, $14, $15, $16,
            $17, $18, $19, $20, $21, $22, $23,
            $24, $25, $26, $27, $28, $29,
-           $30, $31
+           $30, $31, $32
          )`,
         [
           fichaId,
@@ -325,6 +342,7 @@ export async function criarUsuario(
           null,
           corpo.tipoVinculo,
           null,
+          clienteId,
         ],
       );
       fichaSituacao = "ativo";

@@ -16,6 +16,7 @@ const api = (process.env.API_URL ?? "http://localhost:4010").replace(/\/$/, "");
 const autenticacao = (process.env.AUTENTICACAO_URL ?? "http://localhost:4020").replace(/\/$/, "");
 const login = process.env.SEMENTE_LOGIN ?? "gestao";
 const senha = process.env.SEMENTE_SENHA ?? "gestao";
+const CLIENTE_SEMENTE = "95c1e000-0000-4000-8000-000000000095";
 
 function gerarCpfValido(semente) {
   const base = String(100000000 + (semente % 899999999))
@@ -208,6 +209,7 @@ async function main() {
       municipio: item.municipio,
       uf: item.uf,
       criarAcesso: false,
+      clienteId: CLIENTE_SEMENTE,
     };
     const resposta = await fetch(`${api}/pacientes`, {
       method: "POST",
