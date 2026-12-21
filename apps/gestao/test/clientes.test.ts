@@ -77,3 +77,28 @@ test("a edição não envia clienteId e o paciente filtra a unidade pelo cliente
   assert.ok(pacienteEdicao.includes("atualizarPaciente"));
   assert.ok(profissionalEdicao.includes("atualizarProfissional"));
 });
+
+const menu = readFileSync("apps/gestao/app/cadastros/pacientes/shell-administracao.tsx", "utf8");
+const clientesLista = readFileSync("apps/gestao/app/cadastros/clientes/page.tsx", "utf8");
+const clientesNovo = readFileSync("apps/gestao/app/cadastros/clientes/novo/page.tsx", "utf8");
+const clientesFicha = readFileSync("apps/gestao/app/cadastros/clientes/[id]/page.tsx", "utf8");
+
+test("o menu do admin tem Clientes com Lista e Novo", () => {
+  assert.ok(menu.includes('label: "Clientes"'));
+  assert.ok(menu.includes('lista: "/cadastros/clientes"'));
+  assert.ok(menu.includes('novo: "/cadastros/clientes/novo"'));
+  assert.ok(menu.includes("Lista"));
+  assert.ok(menu.includes("Novo"));
+});
+
+test("as telas de cliente listam, criam e editam com foto autenticada", () => {
+  assert.ok(clientesLista.includes("listarClientes"));
+  assert.ok(clientesLista.includes("baixarFotoCliente"));
+  assert.ok(clientesLista.includes("/cadastros/clientes/novo"));
+  assert.ok(clientesNovo.includes("criarCliente"));
+  assert.ok(clientesNovo.includes('formulario.set("imagem"'));
+  assert.ok(clientesFicha.includes("obterCliente"));
+  assert.ok(clientesFicha.includes("alterarCliente"));
+  assert.ok(clientesFicha.includes("baixarFotoCliente"));
+  assert.ok(clientesFicha.includes('formulario.set("imagem"'));
+});

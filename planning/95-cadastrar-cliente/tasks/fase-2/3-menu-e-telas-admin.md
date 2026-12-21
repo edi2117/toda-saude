@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 1, 2
 Toca: `apps/gestao/app/cadastros/pacientes/shell-administracao.tsx`, `apps/gestao/app/cadastros/clientes/`, `apps/gestao/test/clientes.test.ts`
