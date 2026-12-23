@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { garantirUsuarioDaSessao } from "../profissionais/credencial";
+import type { UsuarioSessao } from "../profissionais/sessao";
 
 type GrupoId = "cli" | "prof" | "pac" | "camp" | "prot" | "unid";
 
@@ -76,16 +78,31 @@ export function ShellAdministracao({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const grupoAtual = useMemo(() => grupoDoPath(pathname), [pathname]);
   const [aberto, setAberto] = useState<GrupoId | null>(grupoAtual);
+  const [usuario, setUsuario] = useState<UsuarioSessao | null>(null);
 
   useEffect(() => {
     if (grupoAtual) setAberto(grupoAtual);
   }, [grupoAtual]);
+
+  useEffect(() => {
+    let ativo = true;
+    void garantirUsuarioDaSessao().then((lido) => {
+      if (ativo) setUsuario(lido);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, []);
 
   const alternar = useCallback((id: GrupoId) => {
     setAberto((atual) => (atual === id ? null : id));
   }, []);
 
   const homeOn = pathname === "/administracao";
+  const ehGestor = usuario?.perfil === "gestor";
+  const hrefClienteGestor = usuario?.clienteId
+    ? `/cadastros/clientes/${usuario.clienteId}`
+    : "/cadastros/clientes";
 
   return (
     <div className="app-shell">
@@ -99,6 +116,19 @@ export function ShellAdministracao({ children }: { children: ReactNode }) {
             Home
           </Link>
           {GRUPOS.map((grupo) => {
+            if (grupo.id === "cli" && ehGestor) {
+              const clienteOn =
+                pathname === grupo.prefix || pathname.startsWith(`${grupo.prefix}/`);
+              return (
+                <Link
+                  key={grupo.id}
+                  href={hrefClienteGestor}
+                  className={`menu-item${clienteOn ? " on" : ""}`}
+                >
+                  {grupo.label}
+                </Link>
+              );
+            }
             const expandido = aberto === grupo.id;
             const listaOn = itemAtivo(pathname, grupo.lista, grupo.prefix);
             const novoOn = itemAtivo(pathname, grupo.novo, grupo.prefix);

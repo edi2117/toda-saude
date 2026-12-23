@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 3
 Depende de: 3, 4, 5, 6
 Toca: `apps/gestao/app/cadastros/pacientes/shell-administracao.tsx`, `apps/gestao/app/cadastros/clientes/[id]/page.tsx`, `apps/gestao/app/cadastros/unidades/page.tsx`, `apps/gestao/app/cadastros/unidades/[id]/page.tsx`, `apps/gestao/app/cadastros/unidades/novo/page.tsx`, `apps/gestao/app/cadastros/pacientes/page.tsx`, `apps/gestao/app/cadastros/pacientes/novo/page.tsx`, `apps/gestao/app/cadastros/pacientes/[id]/page.tsx`, `apps/gestao/app/cadastros/profissionais/page.tsx`, `apps/gestao/app/cadastros/profissionais/novo/page.tsx`, `apps/gestao/app/cadastros/campanhas/page.tsx`, `apps/gestao/app/cadastros/campanhas/novo/page.tsx`, `apps/gestao/components/lista-campanhas.tsx`, `apps/gestao/test/clientes.test.ts`, `apps/gestao/test/campanhas.test.ts`
@@ -46,9 +46,9 @@ Fora: `services/api`, `services/autenticacao`, `packages/api-client`, telas de `
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification commands green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification commands green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 

@@ -21,7 +21,7 @@ import {
   type SituacaoCampanha,
 } from "@/lib/campanhas";
 
-export type ColunaCampanha = "titulo" | "periodo" | "situacao" | "folder" | "web";
+export type ColunaCampanha = "titulo" | "periodo" | "situacao" | "folder" | "web" | "cliente";
 
 const ROTULO_COLUNA: Record<ColunaCampanha, string> = {
   titulo: "Campanha",
@@ -29,6 +29,7 @@ const ROTULO_COLUNA: Record<ColunaCampanha, string> = {
   situacao: "Situação",
   folder: "Folder",
   web: "Exibir na web",
+  cliente: "Cliente",
 };
 
 const TODAS_AS_COLUNAS: ColunaCampanha[] = ["folder", "titulo", "periodo", "situacao", "web"];
@@ -72,6 +73,8 @@ export type ListaCampanhasProps = {
   vazio?: string;
   /** Dia de referência (AAAA-MM-DD) para calcular a situação. Padrão: hoje. */
   hoje?: string;
+  /** Inclui a coluna Cliente (uso do admin). Padrão: false. */
+  mostrarCliente?: boolean;
 };
 
 export function ListaCampanhas({
@@ -85,7 +88,10 @@ export function ListaCampanhas({
   legenda = "Lista de campanhas",
   vazio = "Nenhuma campanha cadastrada.",
   hoje,
+  mostrarCliente = false,
 }: ListaCampanhasProps) {
+  const colunasVisiveis =
+    mostrarCliente && !colunas.includes("cliente") ? [...colunas, "cliente" as const] : colunas;
   const [pagina, setPagina] = useState(1);
   // `rascunho` é o que está nos campos; `filtro` é o que a lista aplica, e só muda em Buscar ou Limpar.
   const [rascunho, setRascunho] = useState<Filtro>(SEM_FILTRO);
@@ -178,6 +184,8 @@ export function ListaCampanhas({
       }
       case "web":
         return campanha.exibirNaWeb ? "Sim" : "Não";
+      case "cliente":
+        return campanha.clienteNome ?? "—";
     }
   }
 
@@ -254,7 +262,7 @@ export function ListaCampanhas({
           <TableCaption>{legenda}</TableCaption>
           <TableHeader>
             <TableRow>
-              {colunas.map((coluna) => (
+              {colunasVisiveis.map((coluna) => (
                 <TableHead key={coluna} scope="col">
                   {ROTULO_COLUNA[coluna]}
                 </TableHead>
@@ -264,7 +272,7 @@ export function ListaCampanhas({
           <TableBody>
             {fatia.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={colunas.length} className="py-8 text-muted-foreground">
+                <TableCell colSpan={colunasVisiveis.length} className="py-8 text-muted-foreground">
                   {filtrando ? "Nenhuma campanha encontrada." : vazio}
                 </TableCell>
               </TableRow>
@@ -284,7 +292,7 @@ export function ListaCampanhas({
                       : undefined
                   }
                 >
-                  {colunas.map((coluna) => (
+                  {colunasVisiveis.map((coluna) => (
                     <TableCell key={coluna}>{celula(coluna, campanha)}</TableCell>
                   ))}
                 </TableRow>

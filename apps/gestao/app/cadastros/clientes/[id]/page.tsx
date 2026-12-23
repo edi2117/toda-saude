@@ -7,7 +7,8 @@ import { alterarCliente, baixarFotoCliente, obterCliente, type Cliente } from "@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { mostrarAviso } from "../../../aviso";
-import { esquecerToken } from "../../profissionais/sessao";
+import { garantirUsuarioDaSessao } from "../../profissionais/credencial";
+import { esquecerToken, type UsuarioSessao } from "../../profissionais/sessao";
 import { urlDaApiPublica, useSessao } from "../../profissionais/acesso";
 
 const CLASSE_CAMPO =
@@ -15,10 +16,18 @@ const CLASSE_CAMPO =
 
 type TipoCliente = Cliente["tipo"];
 
+const ROTULO_TIPO: Record<TipoCliente, string> = {
+  municipio: "Município",
+  condominio: "Condomínio",
+  empresa: "Empresa",
+  associacao: "Associação",
+};
+
 export default function EditarCliente() {
   const parametros = useParams<{ id: string }>();
   const id = parametros.id;
   const { sessao } = useSessao();
+  const [usuario, setUsuario] = useState<UsuarioSessao | null>(null);
   const [nome, setNome] = useState("");
   const [tipo, setTipo] = useState<TipoCliente>("municipio");
   const [endereco, setEndereco] = useState("");
@@ -42,6 +51,9 @@ export default function EditarCliente() {
   useEffect(() => {
     if (sessao.estado !== "token") return;
     let ativo = true;
+    void garantirUsuarioDaSessao().then((lido) => {
+      if (ativo) setUsuario(lido);
+    });
     void obterCliente(urlDaApiPublica(), sessao.token, id).then((resposta) => {
       if (!ativo) return;
       if (!resposta.ok) {
@@ -126,7 +138,63 @@ export default function EditarCliente() {
   if (sessao.estado === "falha") return <p className="text-destructive" role="alert">Sessão inválida.</p>;
   if (!pronta) return <p className="text-muted-foreground">Consultando a API…</p>;
 
+  const somenteLeitura = usuario?.perfil === "gestor";
   const imagemExibida = previaNovoArquivo ?? fotoUrl;
+
+  if (somenteLeitura) {
+    return (
+      <div className="min-h-0 flex-1 overflow-auto pb-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="mt-1 text-3xl font-semibold tracking-tight text-foreground">{nome || "Cliente"}</h1>
+          </div>
+        </div>
+
+        <Card className="max-w-4xl">
+          <CardHeader className="border-b border-border/70 pb-4">
+            <CardTitle className="text-xl">Dados do cliente</CardTitle>
+            <CardDescription>Consulta do cliente vinculado ao seu acesso.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-x-6 gap-y-5 pt-6 md:grid-cols-2">
+            <div className="md:col-span-2">
+              {fotoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={fotoUrl}
+                  alt="Foto do cliente"
+                  className="h-24 w-36 rounded-md border border-border object-cover shadow-2xs"
+                />
+              ) : (
+                <div className="flex h-24 w-36 items-center justify-center rounded-md border border-border bg-muted/50 text-xs font-medium text-muted-foreground">
+                  Sem imagem
+                </div>
+              )}
+            </div>
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Nome</p>
+              <p className="mt-1 text-sm font-medium text-foreground">{nome || "—"}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Tipo</p>
+              <p className="mt-1 text-sm font-medium text-foreground">{ROTULO_TIPO[tipo] ?? tipo}</p>
+            </div>
+            <div className="md:col-span-2">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Endereço</p>
+              <p className="mt-1 text-sm font-medium text-foreground">{endereco || "—"}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Telefone</p>
+              <p className="mt-1 text-sm font-medium text-foreground">{telefone || "—"}</p>
+            </div>
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">E-mail</p>
+              <p className="mt-1 text-sm font-medium text-foreground">{email || "—"}</p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-0 flex-1 overflow-auto pb-6">

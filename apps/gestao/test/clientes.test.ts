@@ -102,3 +102,96 @@ test("as telas de cliente listam, criam e editam com foto autenticada", () => {
   assert.ok(clientesFicha.includes("baixarFotoCliente"));
   assert.ok(clientesFicha.includes('formulario.set("imagem"'));
 });
+
+const pacientesLista = readFileSync("apps/gestao/app/cadastros/pacientes/page.tsx", "utf8");
+const profissionaisLista = readFileSync("apps/gestao/app/cadastros/profissionais/page.tsx", "utf8");
+const unidadesLista = readFileSync("apps/gestao/app/cadastros/unidades/page.tsx", "utf8");
+const campanhasLista = readFileSync("apps/gestao/app/cadastros/campanhas/page.tsx", "utf8");
+const componenteCampanhas = readFileSync("apps/gestao/components/lista-campanhas.tsx", "utf8");
+const credencial = readFileSync("apps/gestao/app/cadastros/profissionais/credencial.ts", "utf8");
+const sessao = readFileSync("apps/gestao/app/cadastros/profissionais/sessao.ts", "utf8");
+const entrarForm = readFileSync("apps/gestao/app/(publico)/entrar/formulario.tsx", "utf8");
+const textosPublico = readFileSync("apps/gestao/app/(publico)/textos.ts", "utf8");
+
+test("a tela da senha temporária do profissional mostra /entrar/esqueci e mantém o atendimento", () => {
+  assert.ok(profissionalNovo.includes("http://localhost:3012/entrar"));
+  assert.ok(profissionalNovo.includes("/entrar/esqueci"));
+  assert.ok(profissionalNovo.includes("Para definir a senha, abra /entrar/esqueci na gestão."));
+});
+
+test("o menu do gestor aponta para o próprio cliente sem Novo", () => {
+  assert.ok(menu.includes("garantirUsuarioDaSessao"));
+  assert.ok(menu.includes('usuario?.perfil === "gestor"'));
+  assert.ok(menu.includes("/cadastros/clientes/${usuario.clienteId}"));
+  const ramoGestor = menu.slice(menu.indexOf('if (grupo.id === "cli" && ehGestor)'), menu.indexOf("const expandido = aberto === grupo.id;"));
+  assert.ok(ramoGestor.includes("href={hrefClienteGestor}"));
+  assert.equal(ramoGestor.includes("Novo"), false);
+});
+
+test("a ficha do cliente é só-leitura para gestor, sem salvar nem troca de foto", () => {
+  assert.ok(clientesFicha.includes("garantirUsuarioDaSessao"));
+  assert.ok(clientesFicha.includes('const somenteLeitura = usuario?.perfil === "gestor"'));
+  const inicioLeitura = clientesFicha.indexOf("if (somenteLeitura)");
+  const inicioForm = clientesFicha.indexOf("<form");
+  assert.notEqual(inicioLeitura, -1);
+  assert.notEqual(inicioForm, -1);
+  assert.ok(inicioLeitura < inicioForm);
+  const blocoLeitura = clientesFicha.slice(inicioLeitura, inicioForm);
+  assert.equal(blocoLeitura.includes("Salvar alterações"), false);
+  assert.equal(blocoLeitura.includes('type="file"'), false);
+});
+
+test("select de cliente aparece só para admin nos quatro formulários e gestor vê suas unidades no paciente novo", () => {
+  for (const fonte of [pacienteNovo, profissionalNovo, unidadeNovo, campanhaNovo]) {
+    assert.ok(fonte.includes("garantirUsuarioDaSessao"));
+    assert.ok(fonte.includes('usuario?.perfil === "admin"'));
+    assert.ok(fonte.includes("if (!admin) return;"));
+  }
+  assert.ok(pacienteNovo.includes("ehAdmin ? unidadesDoCliente(unidades, clienteId) : unidades"));
+  assert.ok(pacienteNovo.includes("clientes={ehAdmin ? clientes : undefined}"));
+  assert.ok(profissionalNovo.includes("clientes={ehAdmin ? clientes : undefined}"));
+  assert.ok(unidadeNovo.includes("{ehAdmin ? ("));
+  assert.ok(campanhaNovo.includes("{ehAdmin ? ("));
+});
+
+test("lista e ficha de unidade carregam foto autenticada e revogam blob", () => {
+  for (const fonte of [unidadesLista, unidadeEdicao]) {
+    assert.ok(fonte.includes("baixarFotoUnidade"));
+    assert.ok(fonte.includes("URL.createObjectURL"));
+    assert.ok(fonte.includes("URL.revokeObjectURL"));
+    assert.equal(fonte.includes("/foto"), false);
+  }
+});
+
+test("listas de paciente, profissional, unidade e campanha mostram coluna Cliente para admin", () => {
+  for (const fonte of [pacientesLista, profissionaisLista, unidadesLista, campanhasLista]) {
+    assert.ok(fonte.includes("garantirUsuarioDaSessao"));
+    assert.ok(fonte.includes('usuario?.perfil === "admin"'));
+  }
+  assert.ok(pacientesLista.includes("paciente.clienteNome"));
+  assert.ok(profissionaisLista.includes("ficha.clienteNome"));
+  assert.ok(unidadesLista.includes("unidade.clienteNome"));
+  assert.ok(campanhasLista.includes("mostrarCliente={ehAdmin}"));
+  assert.ok(componenteCampanhas.includes('cliente: "Cliente"'));
+  assert.ok(componenteCampanhas.includes("campanha.clienteNome"));
+});
+
+test("login aceita gestao_unidade, chama /eu antes de validar, trata UPDATE_PASSWORD e remove link Esqueci a senha", () => {
+  assert.ok(credencial.includes('json.papel !== "gestao" && json.papel !== "gestao_unidade"'));
+  const idxEu = credencial.indexOf("/eu");
+  const idxValidar = credencial.indexOf("/v1/auth/validar");
+  assert.notEqual(idxEu, -1);
+  assert.notEqual(idxValidar, -1);
+  assert.ok(idxEu < idxValidar);
+  assert.ok(credencial.includes("esquecerToken()"));
+  assert.ok(credencial.includes('acoesRequeridas.includes("UPDATE_PASSWORD") ? "primeira-senha" : "ok"'));
+  assert.ok(sessao.includes("perfil?: PerfilSessao"));
+  assert.ok(sessao.includes("clienteId?: string | null"));
+  assert.ok(sessao.includes("clienteNome?: string | null"));
+  assert.ok(entrarForm.includes('if (resultado === "primeira-senha")'));
+  assert.ok(entrarForm.includes('window.location.assign("/entrar/primeira-senha")'));
+  assert.ok(entrarForm.includes("window.location.assign(entrar.destino)"));
+  assert.equal(entrarForm.includes("/entrar/esqueci"), false);
+  assert.equal(entrarForm.includes("urlEsqueciSenha"), false);
+  assert.ok(textosPublico.includes("Esqueceu a senha? Peça a redefinição a quem opera o sistema."));
+});

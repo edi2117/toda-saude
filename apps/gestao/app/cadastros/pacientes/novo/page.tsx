@@ -6,6 +6,7 @@ import { criarPaciente, enviarFotoPaciente, listarClientes, listarUnidades, type
 import { clienteEscolhidoInicial, corpoComCliente, unidadesDoCliente } from "@/lib/cliente-cadastro";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { garantirUsuarioDaSessao } from "../../profissionais/credencial";
 import { esquecerToken } from "../../profissionais/sessao";
 import { urlDaApiPublica, useSessao } from "../../profissionais/acesso";
 import { corpoDaApi, FormularioPaciente, valoresVazios, type ValoresPaciente } from "../formulario";
@@ -18,6 +19,7 @@ export default function PaginaNovoPaciente() {
   const [unidades, setUnidades] = useState<Unidade[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [clienteId, setClienteId] = useState("");
+  const [ehAdmin, setEhAdmin] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
   const [senha, setSenha] = useState<string | null>(null);
@@ -34,10 +36,11 @@ export default function PaginaNovoPaciente() {
   useEffect(() => {
     if (sessao.estado !== "token") return;
     let ativo = true;
+    const token = sessao.token;
     void Promise.all([
-      listarUnidades(urlDaApiPublica(), sessao.token),
-      listarClientes(urlDaApiPublica(), sessao.token),
-    ]).then(([unidadesResposta, clientesResposta]) => {
+      listarUnidades(urlDaApiPublica(), token),
+      garantirUsuarioDaSessao(),
+    ]).then(([unidadesResposta, usuario]) => {
       if (!ativo) return;
       if (!unidadesResposta.ok) {
         if (unidadesResposta.status === 401) {
@@ -47,17 +50,23 @@ export default function PaginaNovoPaciente() {
         else setErro(unidadesResposta.mensagem);
         return;
       }
-      if (!clientesResposta.ok) {
-        if (clientesResposta.status === 401) {
-          esquecerToken();
-          setErro("Sessão inválida.");
-        } else if (clientesResposta.status === 403) setNegado(true);
-        else setErro(clientesResposta.mensagem);
-        return;
-      }
       setUnidades(unidadesResposta.corpo);
-      setClientes(clientesResposta.corpo);
-      setClienteId(clienteEscolhidoInicial(clientesResposta.corpo));
+      const admin = usuario?.perfil === "admin";
+      setEhAdmin(admin);
+      if (!admin) return;
+      void listarClientes(urlDaApiPublica(), token).then((clientesResposta) => {
+        if (!ativo) return;
+        if (!clientesResposta.ok) {
+          if (clientesResposta.status === 401) {
+            esquecerToken();
+            setErro("Sessão inválida.");
+          } else if (clientesResposta.status === 403) setNegado(true);
+          else setErro(clientesResposta.mensagem);
+          return;
+        }
+        setClientes(clientesResposta.corpo);
+        setClienteId(clienteEscolhidoInicial(clientesResposta.corpo));
+      });
     });
     return () => {
       ativo = false;
@@ -75,7 +84,7 @@ export default function PaginaNovoPaciente() {
         const resposta = await criarPaciente(
           urlDaApiPublica(),
           sessao.token,
-          corpoComCliente(corpoDaApi(valor, { incluirCriarAcesso: true }), clienteId),
+          corpoComCliente(corpoDaApi(valor, { incluirCriarAcesso: true }), ehAdmin ? clienteId : ""),
         );
         if (!resposta.ok) {
           if (resposta.status === 401) {
@@ -236,9 +245,9 @@ export default function PaginaNovoPaciente() {
         </CardHeader>
         <FormularioPaciente
           valor={valor}
-          unidades={unidadesDoCliente(unidades, clienteId)}
-          clientes={clientes}
-          clienteId={clienteId}
+          unidades={ehAdmin ? unidadesDoCliente(unidades, clienteId) : unidades}
+          clientes={ehAdmin ? clientes : undefined}
+          clienteId={ehAdmin ? clienteId : ""}
           aoMudarCliente={(proximo) => {
             setClienteId(proximo);
             setValor((atual) => ({ ...atual, unidadeId: "" }));

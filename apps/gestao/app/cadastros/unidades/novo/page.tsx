@@ -8,6 +8,7 @@ import { clienteEscolhidoInicial } from "@/lib/cliente-cadastro";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { mostrarAviso } from "../../../aviso";
+import { garantirUsuarioDaSessao } from "../../profissionais/credencial";
 import { esquecerToken } from "../../profissionais/sessao";
 import { urlDaApiPublica, useSessao } from "../../profissionais/acesso";
 
@@ -27,6 +28,7 @@ export default function PaginaNovaUnidade() {
   const [gravando, setGravando] = useState(false);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [clienteId, setClienteId] = useState("");
+  const [ehAdmin, setEhAdmin] = useState(false);
   const [erroClientes, setErroClientes] = useState<string | null>(null);
   const seletorArquivo = useRef<HTMLInputElement>(null);
 
@@ -41,17 +43,24 @@ export default function PaginaNovaUnidade() {
   useEffect(() => {
     if (sessao.estado !== "token") return;
     let ativo = true;
-    void listarClientes(urlDaApiPublica(), sessao.token).then((resposta) => {
+    const token = sessao.token;
+    void garantirUsuarioDaSessao().then((usuario) => {
       if (!ativo) return;
-      if (!resposta.ok) {
-        if (resposta.status === 401) {
-          esquecerToken();
-          setErroClientes("Sessão inválida.");
-        } else setErroClientes(resposta.mensagem);
-        return;
-      }
-      setClientes(resposta.corpo);
-      setClienteId(clienteEscolhidoInicial(resposta.corpo));
+      const admin = usuario?.perfil === "admin";
+      setEhAdmin(admin);
+      if (!admin) return;
+      void listarClientes(urlDaApiPublica(), token).then((resposta) => {
+        if (!ativo) return;
+        if (!resposta.ok) {
+          if (resposta.status === 401) {
+            esquecerToken();
+            setErroClientes("Sessão inválida.");
+          } else setErroClientes(resposta.mensagem);
+          return;
+        }
+        setClientes(resposta.corpo);
+        setClienteId(clienteEscolhidoInicial(resposta.corpo));
+      });
     });
     return () => {
       ativo = false;
@@ -69,7 +78,12 @@ export default function PaginaNovaUnidade() {
     formulario.set("horarioDeFuncionamento", horarioDeFuncionamento);
     if (responsavel.trim()) formulario.set("responsavel", responsavel.trim());
     if (arquivo) formulario.set("imagem", arquivo);
-    const resposta = await criarUnidade(urlDaApiPublica(), sessao.token, formulario, clienteId || undefined);
+    const resposta = await criarUnidade(
+      urlDaApiPublica(),
+      sessao.token,
+      formulario,
+      ehAdmin ? clienteId || undefined : undefined,
+    );
     setGravando(false);
     if (!resposta.ok) {
       if (resposta.status === 401) {
@@ -127,20 +141,22 @@ export default function PaginaNovaUnidade() {
                 {erroClientes}
               </p>
             ) : null}
-            <Campo rotulo="Cliente" obrigatorio cheio>
-              <select
-                className={CLASSE_CAMPO}
-                value={clienteId}
-                onChange={(evento) => setClienteId(evento.target.value)}
-              >
-                <option value="">Selecione</option>
-                {clientes.map((cliente) => (
-                  <option key={cliente.id} value={cliente.id}>
-                    {cliente.nome}
-                  </option>
-                ))}
-              </select>
-            </Campo>
+            {ehAdmin ? (
+              <Campo rotulo="Cliente" obrigatorio cheio>
+                <select
+                  className={CLASSE_CAMPO}
+                  value={clienteId}
+                  onChange={(evento) => setClienteId(evento.target.value)}
+                >
+                  <option value="">Selecione</option>
+                  {clientes.map((cliente) => (
+                    <option key={cliente.id} value={cliente.id}>
+                      {cliente.nome}
+                    </option>
+                  ))}
+                </select>
+              </Campo>
+            ) : null}
             <Campo rotulo="Nome da unidade" obrigatorio cheio>
               <input
                 className={CLASSE_CAMPO}
