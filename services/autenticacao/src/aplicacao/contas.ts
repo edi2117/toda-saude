@@ -3,6 +3,7 @@ import type { Conta, Dependencias } from "../portas/repositorios";
 
 export class ConflitoConta extends Error {}
 export class ContaAusente extends Error {}
+export class SenhaRepetida extends Error {}
 
 export type NovaConta = {
   login: string;
@@ -44,6 +45,11 @@ export async function definirSenha(
 ): Promise<void> {
   const conta = await deps.repositorioContas.porId(id);
   if (!conta) throw new ContaAusente("Conta não encontrada.");
+  if (conta.senhaTemporaria && !temporaria) {
+    if (await deps.senhas.confere(senha, conta.senhaHash)) {
+      throw new SenhaRepetida("A senha nova precisa ser diferente da temporária.");
+    }
+  }
   await deps.repositorioContas.atualizar({
     ...conta,
     senhaHash: await deps.senhas.gerar(senha),
@@ -84,6 +90,7 @@ export async function redefinirPeloLogin(
 ): Promise<boolean> {
   const conta = await deps.repositorioContas.porLogin(login.trim().toLowerCase());
   if (!conta) return false;
+  if (conta.papel === "gestao" || conta.papel === "gestao_unidade") return false;
   await definirSenha(deps, conta.id, senha, false);
   return true;
 }

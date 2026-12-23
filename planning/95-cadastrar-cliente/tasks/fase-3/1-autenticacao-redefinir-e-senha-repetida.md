@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `services/autenticacao/src/aplicacao/contas.ts`, `services/autenticacao/src/adaptadores/http/sessoes.controller.ts`, `services/autenticacao/src/adaptadores/http/comum.ts`, `services/autenticacao/test/redefinir-gestao.spec.ts`

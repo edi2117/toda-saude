@@ -3,7 +3,7 @@ import { entrar } from "../../aplicacao/entrar";
 import { sair, validar } from "../../aplicacao/sessao";
 import { redefinirPeloLogin } from "../../aplicacao/contas";
 import type { Dependencias } from "../../portas/repositorios";
-import { CONFIG, DEPS, tokenDoBearer, type Configuracao } from "./comum";
+import { CONFIG, DEPS, responderErro, tokenDoBearer, type Configuracao } from "./comum";
 
 @Controller("v1")
 export class SessoesController {
@@ -43,11 +43,18 @@ export class SessoesController {
     }
     const login = typeof corpo?.login === "string" ? corpo.login : "";
     const senha = typeof corpo?.senha === "string" ? corpo.senha : "";
-    if (!login || senha.length < 4) {
-      throw new HttpException({ mensagem: "Informe o login e uma senha de ao menos 4 caracteres." }, 400);
+    if (senha.length < 8 || senha.length > 128) {
+      throw new HttpException({ mensagem: "A senha nova precisa ter de 8 a 128 caracteres." }, 400);
     }
-    const ok = await redefinirPeloLogin(this.deps, login, senha);
-    if (!ok) throw new HttpException({ mensagem: "Login ou senha não conferem." }, 401);
-    return { ok: true };
+    if (!login) {
+      throw new HttpException({ mensagem: "Informe o login." }, 400);
+    }
+    try {
+      const ok = await redefinirPeloLogin(this.deps, login, senha);
+      if (!ok) throw new HttpException({ mensagem: "Login ou senha não conferem." }, 401);
+      return { ok: true };
+    } catch (erro) {
+      responderErro(erro);
+    }
   }
 }
