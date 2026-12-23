@@ -224,6 +224,23 @@ export class RecuperacaoSenhaController {
       throw new HttpException({ mensagem: "Não foi possível alterar a senha. Tente novamente." }, 503);
     }
     if (!retorno.ok) {
+      if (retorno.status === 400) {
+        const json = (await retorno.json().catch(() => null)) as {
+          codigo?: unknown;
+          mensagem?: unknown;
+        } | null;
+        if (json?.codigo === "senha_repetida") {
+          throw new HttpException(
+            {
+              mensagem:
+                typeof json.mensagem === "string"
+                  ? json.mensagem
+                  : "A senha nova precisa ser diferente da temporária.",
+            },
+            400,
+          );
+        }
+      }
       throw new HttpException({ mensagem: "Não foi possível alterar a senha. Tente novamente." }, 503);
     }
     await apagarChave(chave);

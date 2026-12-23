@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `services/api/src/auth/portas.ts`, `services/api/src/auth/autenticacao.ts`, `services/api/src/auth/guard.ts`, `services/api/src/auth/guard-admin-gestor.ts`, `services/api/src/auth/validar.controller.ts`, `services/api/src/auth/gestao-senha.controller.ts`, `services/api/src/sessao/sessao.controller.ts`, `services/api/src/senha/recuperacao.controller.ts`, `services/api/src/app.module.ts`, `services/api/test/clientes-guard.test.ts`

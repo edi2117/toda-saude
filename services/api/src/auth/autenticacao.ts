@@ -74,6 +74,38 @@ export function portasDaAutenticacao(env: NodeJS.ProcessEnv = process.env): Port
     async definirSenhaTemporaria(id, senha) {
       await enviar(`${base}/v1/contas/${id}/senha`, "PUT", chave, { senha, temporaria: true });
     },
+    async definirSenhaDefinitiva(id, senha) {
+      let resposta: Response;
+      try {
+        resposta = await fetch(`${base}/v1/contas/${encodeURIComponent(id)}/senha`, {
+          method: "PUT",
+          headers: {
+            "content-type": "application/json",
+            "x-chave-interna": chave,
+          },
+          body: JSON.stringify({ senha, temporaria: false }),
+        });
+      } catch {
+        throw new ErroHttp(502, "Não foi possível atualizar a senha.");
+      }
+      if (resposta.status === 400) {
+        const json = (await resposta.json().catch(() => null)) as {
+          codigo?: unknown;
+          mensagem?: unknown;
+        } | null;
+        if (json?.codigo === "senha_repetida") {
+          throw new ErroHttp(
+            400,
+            typeof json.mensagem === "string"
+              ? json.mensagem
+              : "A senha nova precisa ser diferente da temporária.",
+          );
+        }
+      }
+      if (!resposta.ok) {
+        throw new ErroHttp(502, "Não foi possível atualizar a senha.");
+      }
+    },
     async lerAcoesRequeridas(id) {
       const conta = await pedir<ContaRemota>(`${base}/v1/contas/${id}`, {
         headers: { "x-chave-interna": chave },
@@ -101,6 +133,7 @@ function admin(conta: ContaRemota): UsuarioAdmin {
     username: typeof conta.login === "string" ? conta.login : undefined,
     nome,
     papeis: typeof conta.papel === "string" ? [conta.papel] : [],
+    senhaTemporaria: conta.senhaTemporaria === true,
   };
 }
 

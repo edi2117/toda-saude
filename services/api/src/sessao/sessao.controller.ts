@@ -189,6 +189,23 @@ export class SessaoController {
         return;
       }
       if (!resposta.ok) {
+        if (resposta.status === 400) {
+          const json = (await resposta.json().catch(() => null)) as {
+            codigo?: unknown;
+            mensagem?: unknown;
+          } | null;
+          if (json?.codigo === "senha_repetida") {
+            responder(
+              res,
+              400,
+              "senha_repetida",
+              typeof json.mensagem === "string"
+                ? json.mensagem
+                : "A senha nova precisa ser diferente da temporária.",
+            );
+            return;
+          }
+        }
         responder(res, 503, "autenticacao", "Não foi possível atualizar a senha.");
         return;
       }

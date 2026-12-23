@@ -1,12 +1,174 @@
 import { randomUUID } from "node:crypto";
+import { Logger } from "@nestjs/common";
 import type { Pool } from "pg";
 import { ErroHttp } from "./erro.ts";
-import type { IdentidadeToken, PortasAutenticacao, UsuarioAdmin } from "./portas";
+import type { IdentidadeToken, PortasAutenticacao, UsuarioAdmin } from "./portas.ts";
+
+const logger = new Logger("AuthGuard");
 
 export type Dependencias = {
   pool: Pool;
   portas: PortasAutenticacao;
 };
+
+export type AtorGestao = {
+  usuarioId: string;
+  perfil: "admin" | "gestor";
+  clienteId: string | null;
+};
+
+const CONFLITOS_PRESERVADOS = new Set([
+  "Não é possível inativar a própria conta.",
+  "Não é possível inativar o último administrador ativo.",
+  "Usuário já está inativo.",
+  "A senha já foi definida.",
+]);
+
+export function escopoDoCliente(
+  ator: AtorGestao,
+  alias: string,
+  valores: unknown[],
+): string {
+  if (ator.perfil === "admin") return "";
+  if (!ator.clienteId) {
+    throw new ErroHttp(403, "Sem permissão.");
+  }
+  valores.push(ator.clienteId);
+  return `${alias}.cliente_id = $${valores.length}`;
+}
+
+export function conflitoDoGestor(
+  ator: AtorGestao | undefined,
+  mensagem: string,
+): string {
+  if (ator?.perfil !== "gestor") return mensagem;
+  if (CONFLITOS_PRESERVADOS.has(mensagem)) return mensagem;
+  return "Cadastro já existe.";
+}
+
+export function registrarConflitoDoGestor(
+  ator: AtorGestao | undefined,
+  mensagemOriginal: string,
+  pedido?: { method?: string; path?: string; url?: string },
+): string {
+  const mensagem = conflitoDoGestor(ator, mensagemOriginal);
+  if (ator?.perfil === "gestor" && !CONFLITOS_PRESERVADOS.has(mensagemOriginal)) {
+    const metodo = pedido?.method ?? "";
+    const caminhoBruto = pedido?.path ?? pedido?.url ?? "";
+    const caminho = caminhoBruto.split("?")[0];
+    logger.warn(
+      JSON.stringify({
+        evento: "conflito_gestor",
+        usuarioId: ator.usuarioId,
+        clienteId: ator.clienteId,
+        metodo,
+        caminho,
+        quando: new Date().toISOString(),
+      }),
+    );
+  }
+  return mensagem;
+}
+
+export function lerErroHttp(erro: unknown): { status: number; message: string } | null {
+  if (erro instanceof ErroHttp) return erro;
+  if (erro instanceof Error) {
+    const status = (erro as Error & { status?: unknown }).status;
+    if (typeof status === "number") {
+      return { status, message: erro.message };
+    }
+  }
+  return null;
+}
+
+export async function lerContaAutenticacao(
+  sub: string,
+  portas: PortasAutenticacao,
+): Promise<UsuarioAdmin> {
+  try {
+    return await portas.lerUsuario(sub);
+  } catch (erro) {
+    const http = lerErroHttp(erro);
+    if (http) throw new ErroHttp(http.status, http.message);
+    throw new ErroHttp(502, "Não foi possível confirmar o login.");
+  }
+}
+
+export function parPapelPerfilValido(
+  papeis: string[],
+  perfil: string,
+): boolean {
+  const temGestao = papeis.includes("gestao");
+  const temGestaoUnidade = papeis.includes("gestao_unidade");
+  if (perfil === "admin") return temGestao && !temGestaoUnidade;
+  if (perfil === "gestor") return temGestaoUnidade && !temGestao;
+  return false;
+}
+
+export async function exigirGestaoLocal(
+  autorizacao: string | undefined,
+  deps: Dependencias,
+  mensagemSemPermissao = "Sem permissão para cadastrar profissional.",
+): Promise<AtorGestao> {
+  const token = tokenDoBearer(autorizacao);
+  if (!token) {
+    throw new ErroHttp(401, "Sessão inválida.");
+  }
+
+  const identidade = await deps.portas.verificarToken(token);
+  if (!identidade?.sub) {
+    throw new ErroHttp(401, "Sessão inválida.");
+  }
+
+  const conta = await lerContaAutenticacao(identidade.sub, deps.portas);
+  const email = (conta.email ?? "").trim();
+  const nome =
+    (conta.nome ?? "").trim().replace(/\s+/g, " ") ||
+    (conta.username ?? "").trim();
+  if (!email || !nome) {
+    throw new ErroHttp(401, "Sessão inválida.");
+  }
+
+  const papeis = conta.papeis ?? [];
+  if (!papeis.includes("gestao") && !papeis.includes("gestao_unidade")) {
+    throw new ErroHttp(403, mensagemSemPermissao);
+  }
+
+  const linha = await deps.pool.query<{
+    id: string;
+    perfil: string;
+    situacao: string;
+    cliente_id: string | null;
+  }>("select id, perfil, situacao, cliente_id from usuario where conta_id = $1", [
+    identidade.sub,
+  ]);
+  const row = linha.rows[0];
+  if (!row) {
+    throw new ErroHttp(401, "Sessão inválida.");
+  }
+
+  if (!parPapelPerfilValido(papeis, row.perfil)) {
+    throw new ErroHttp(403, mensagemSemPermissao);
+  }
+
+  if (row.situacao !== "ativo") {
+    throw new ErroHttp(403, "Esta conta está inativa.");
+  }
+
+  if (conta.senhaTemporaria === true) {
+    throw new ErroHttp(403, "Troque a senha para entrar.");
+  }
+
+  if (row.perfil === "gestor" && !row.cliente_id) {
+    throw new ErroHttp(403, mensagemSemPermissao);
+  }
+
+  return {
+    usuarioId: row.id,
+    perfil: row.perfil as "admin" | "gestor",
+    clienteId: row.perfil === "admin" ? null : row.cliente_id,
+  };
+}
 
 export async function exigirGestao(
   autorizacao: string | undefined,
@@ -27,7 +189,15 @@ export async function exigirGestao(
   if (!resolvida.email) {
     throw new ErroHttp(401, "Sessão inválida.");
   }
-  if (!resolvida.papeis.includes("gestao")) {
+  if (
+    !resolvida.papeis.includes("gestao") &&
+    !resolvida.papeis.includes("gestao_unidade")
+  ) {
+    throw new ErroHttp(403, mensagemSemPermissao);
+  }
+
+  const conta = await lerContaAutenticacao(identidade.sub, deps.portas);
+  if (!conta.papeis.includes("gestao")) {
     throw new ErroHttp(403, mensagemSemPermissao);
   }
   if (!resolvida.nome) {
@@ -40,6 +210,22 @@ export async function exigirGestao(
     resolvida.email,
     resolvida.nome,
   );
+
+  const local = await deps.pool.query<{ perfil: string; situacao: string }>(
+    "select perfil, situacao from usuario where id = $1",
+    [usuarioId],
+  );
+  const row = local.rows[0];
+  if (!row || row.perfil !== "admin") {
+    throw new ErroHttp(403, "Sem permissão.");
+  }
+  if (row.situacao !== "ativo") {
+    throw new ErroHttp(403, "Esta conta está inativa.");
+  }
+  if (conta.senhaTemporaria === true) {
+    throw new ErroHttp(403, "Troque a senha para entrar.");
+  }
+
   return { usuarioId };
 }
 
@@ -66,18 +252,31 @@ export async function abrirSessao(
   if (!resolvida.email) {
     throw new ErroHttp(401, "Sessão inválida.");
   }
-  if (resolvida.papeis.includes("gestao")) {
-    if (!resolvida.nome) {
-      throw new ErroHttp(401, "Sessão inválida.");
+  if (
+    resolvida.papeis.includes("gestao") ||
+    resolvida.papeis.includes("gestao_unidade")
+  ) {
+    const conta = await lerContaAutenticacao(identidade.sub, deps.portas);
+    if (conta.papeis.includes("gestao")) {
+      if (!resolvida.nome) {
+        throw new ErroHttp(401, "Sessão inválida.");
+      }
+      await garantirAdministrador(
+        deps.pool,
+        identidade.sub,
+        resolvida.email,
+        resolvida.nome,
+      );
     }
-    await garantirAdministrador(deps.pool, identidade.sub, resolvida.email, resolvida.nome);
   }
   const linha = await deps.pool.query<{
     id: string;
     tipo: string;
     email: string;
     situacao: string;
-  }>("select id, tipo, email, situacao from usuario where conta_id = $1", [identidade.sub]);
+  }>("select id, tipo, email, situacao from usuario where conta_id = $1", [
+    identidade.sub,
+  ]);
   const row = linha.rows[0];
   if (!row) {
     throw new ErroHttp(401, "Sessão inválida.");
@@ -109,13 +308,7 @@ export async function resolverIdentidade(
   let username = identidade.preferredUsername?.trim() ?? "";
 
   if (papeis === undefined || !email || !nome) {
-    let admin: UsuarioAdmin;
-    try {
-      admin = await portas.lerUsuario(identidade.sub);
-    } catch (erro) {
-      if (erro instanceof ErroHttp) throw erro;
-      throw new ErroHttp(502, "Não foi possível confirmar o login.");
-    }
+    const admin = await lerContaAutenticacao(identidade.sub, portas);
     if (papeis === undefined) papeis = admin.papeis;
     if (!email) email = admin.email?.trim() ?? "";
     if (!nome) {
@@ -141,14 +334,35 @@ async function garantirAdministrador(
   if (existente.rows[0]) return idDeAdministradorAtivo(existente.rows[0]);
 
   const id = randomUUID();
+  const cliente = await pool.connect();
+  let liberado = false;
   try {
-    await pool.query(
+    await cliente.query("begin");
+    await cliente.query(
       `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
        values ($1, $2, $3, $4, 'administrador', 'ativo', 'admin', null)`,
       [id, sub, email, nome],
     );
+    await cliente.query(
+      `insert into auditoria (id, quando, autor_id, ficha, ficha_id, acao)
+       values ($1, now(), $2, 'usuario', $2, 'admin-bootstrap')`,
+      [randomUUID(), id],
+    );
+    await cliente.query("commit");
+    cliente.release();
+    liberado = true;
+    logger.log(`admin criado conta_id=${sub}`);
     return id;
   } catch (erro) {
+    try {
+      await cliente.query("rollback");
+    } catch {
+      /* transação já encerrada */
+    }
+    if (!liberado) {
+      cliente.release();
+      liberado = true;
+    }
     if (!ehUnico(erro)) throw erro;
     if (erro.constraint === "usuario_conta_id_key") {
       const deNovo = await pool.query<{ id: string; situacao: string }>(
