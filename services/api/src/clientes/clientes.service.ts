@@ -4,7 +4,12 @@ import { pathToFileURL } from "node:url";
 import { Logger } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
-import { type Dependencias, exigirGestao, recusarClienteIdNaAlteracao } from "../auth/guard.ts";
+import {
+  type AtorGestao,
+  type Dependencias,
+  exigirGestaoLocal,
+  recusarClienteIdNaAlteracao,
+} from "../auth/guard.ts";
 import type { PortasArquivo } from "./clientes.arquivos.ts";
 
 const SEM_PERMISSAO = "Sem permissão para cadastrar cliente.";
@@ -103,8 +108,19 @@ from cliente`;
 export async function listarClientes(
   autorizacao: string | undefined,
   deps: Dependencias,
+  atorRecebido?: AtorGestao,
 ): Promise<ClienteLista[]> {
-  await exigirGestao(autorizacao, deps, "Sem permissão.");
+  const ator = atorRecebido ?? (await exigirGestaoLocal(autorizacao, deps, SEM_PERMISSAO));
+  if (ator.perfil === "gestor") {
+    if (!ator.clienteId) return [];
+    const linhas = await deps.pool.query<ClienteLista>(
+      `${SELECT_CLIENTE}
+       where id = $1
+       order by nome, id`,
+      [ator.clienteId],
+    );
+    return linhas.rows;
+  }
   const linhas = await deps.pool.query<ClienteLista>(
     `${SELECT_CLIENTE}
      order by nome, id`,
@@ -116,8 +132,12 @@ export async function obterCliente(
   autorizacao: string | undefined,
   id: string,
   deps: Dependencias,
+  atorRecebido?: AtorGestao,
 ): Promise<Cliente> {
-  await exigirGestao(autorizacao, deps, SEM_PERMISSAO);
+  const ator = atorRecebido ?? (await exigirGestaoLocal(autorizacao, deps, SEM_PERMISSAO));
+  if (ator.perfil === "gestor" && ator.clienteId !== id) {
+    throw new ErroHttp(404, "Cliente não encontrado.");
+  }
   const linhas = await deps.pool.query<Cliente>(`${SELECT_CLIENTE} where id = $1`, [id]);
   const linha = linhas.rows[0];
   if (!linha) throw new ErroHttp(404, "Cliente não encontrado.");
@@ -125,11 +145,14 @@ export async function obterCliente(
 }
 
 export async function criarCliente(
-  pedido: { autorizacao?: string; corpo: unknown; imagem?: ArquivoRecebido },
+  pedido: { autorizacao?: string; ator?: AtorGestao; corpo: unknown; imagem?: ArquivoRecebido },
   deps: DependenciasCliente,
   esquema: EsquemaCorpoCliente,
 ): Promise<Cliente> {
-  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
+  if (ator.perfil !== "admin") {
+    throw new ErroHttp(403, SEM_PERMISSAO);
+  }
 
   const lido = esquema.safeParse(pedido.corpo);
   if (!lido.success) {
@@ -229,11 +252,20 @@ export async function criarCliente(
 }
 
 export async function alterarCliente(
-  pedido: { autorizacao?: string; id: string; corpo: unknown; imagem?: ArquivoRecebido },
+  pedido: {
+    autorizacao?: string;
+    ator?: AtorGestao;
+    id: string;
+    corpo: unknown;
+    imagem?: ArquivoRecebido;
+  },
   deps: DependenciasCliente,
   esquema: EsquemaCorpoCliente,
 ): Promise<Cliente> {
-  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
+  if (ator.perfil !== "admin") {
+    throw new ErroHttp(403, SEM_PERMISSAO);
+  }
   recusarClienteIdNaAlteracao(pedido.corpo);
 
   const lido = esquema.safeParse(pedido.corpo);
@@ -354,8 +386,12 @@ export async function obterFotoCliente(
   autorizacao: string | undefined,
   id: string,
   deps: DependenciasCliente,
+  atorRecebido?: AtorGestao,
 ): Promise<{ bytes: Buffer; tipo: string }> {
-  await exigirGestao(autorizacao, deps, SEM_PERMISSAO);
+  const ator = atorRecebido ?? (await exigirGestaoLocal(autorizacao, deps, SEM_PERMISSAO));
+  if (ator.perfil === "gestor" && ator.clienteId !== id) {
+    throw new ErroHttp(404, "Cliente não encontrado.");
+  }
   const linhas = await deps.pool.query<{ foto_chave: string | null }>(
     "select foto_chave from cliente where id = $1",
     [id],

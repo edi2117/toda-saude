@@ -4,7 +4,13 @@ import { pathToFileURL } from "node:url";
 import { Logger } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
-import { type Dependencias, exigirGestao, recusarClienteIdNaAlteracao } from "../auth/guard.ts";
+import {
+  type AtorGestao,
+  type Dependencias,
+  escopoDoCliente,
+  exigirGestaoLocal,
+  recusarClienteIdNaAlteracao,
+} from "../auth/guard.ts";
 import { resolverClienteDoCadastro } from "../clientes/clientes.service.ts";
 import type { PortasArquivo } from "./unidade.arquivos.ts";
 
@@ -100,8 +106,9 @@ export async function listarUnidades(
   autorizacao: string | undefined,
   deps: DependenciasUnidade,
   busca?: unknown,
+  atorRecebido?: AtorGestao,
 ): Promise<Unidade[]> {
-  await exigirGestao(autorizacao, deps, SEM_PERMISSAO);
+  const ator = atorRecebido ?? (await exigirGestaoLocal(autorizacao, deps, SEM_PERMISSAO));
   if (busca !== undefined && typeof busca !== "string") {
     throw new ErroHttp(400, "Busca inválida.");
   }
@@ -110,6 +117,9 @@ export async function listarUnidades(
     throw new ErroHttp(400, "Busca aceita no máximo 200 caracteres.");
   }
   if (texto === "") {
+    const valores: unknown[] = [];
+    const escopo = escopoDoCliente(ator, "u", valores);
+    const where = escopo ? `where ${escopo}` : "";
     const linhas = await deps.pool.query<Unidade>(
       `select
          u.id,
@@ -125,7 +135,9 @@ export async function listarUnidades(
          to_char(u.criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
        from unidade u
        join cliente c on c.id = u.cliente_id
+       ${where}
        order by u.nome, u.id`,
+      valores,
     );
     return linhas.rows;
   }
@@ -133,6 +145,9 @@ export async function listarUnidades(
   const dobra = (coluna: string) =>
     `translate(lower(normalize(${coluna}, NFC)), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')` +
     ` like '%' || translate(lower(normalize($1, NFC)), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn') || '%' escape '\\'`;
+  const valores: unknown[] = [trecho];
+  const escopo = escopoDoCliente(ator, "u", valores);
+  const where = escopo ? `(${dobra("u.nome")}) and ${escopo}` : dobra("u.nome");
   const linhas = await deps.pool.query<Unidade>(
     `select
        u.id,
@@ -148,9 +163,9 @@ export async function listarUnidades(
        to_char(u.criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
      from unidade u
      join cliente c on c.id = u.cliente_id
-     where ${dobra("u.nome")}
+     where ${where}
      order by u.nome, u.id`,
-    [trecho],
+    valores,
   );
   return linhas.rows;
 }
@@ -159,8 +174,12 @@ export async function obterUnidade(
   autorizacao: string | undefined,
   id: string,
   deps: DependenciasUnidade,
+  atorRecebido?: AtorGestao,
 ): Promise<Unidade> {
-  await exigirGestao(autorizacao, deps, SEM_PERMISSAO);
+  const ator = atorRecebido ?? (await exigirGestaoLocal(autorizacao, deps, SEM_PERMISSAO));
+  const valores: unknown[] = [id];
+  const escopo = escopoDoCliente(ator, "u", valores);
+  const where = escopo ? `u.id = $1 and ${escopo}` : "u.id = $1";
   const linhas = await deps.pool.query<Unidade>(
     `select
        u.id,
@@ -176,20 +195,45 @@ export async function obterUnidade(
        to_char(u.criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
      from unidade u
      join cliente c on c.id = u.cliente_id
-     where u.id = $1`,
-    [id],
+     where ${where}`,
+    valores,
   );
   const linha = linhas.rows[0];
   if (!linha) throw new ErroHttp(404, "Unidade não encontrada.");
   return linha;
 }
 
+export async function obterFotoUnidade(
+  autorizacao: string | undefined,
+  id: string,
+  deps: DependenciasUnidade,
+  atorRecebido?: AtorGestao,
+): Promise<{ bytes: Buffer; tipo: string }> {
+  const ator = atorRecebido ?? (await exigirGestaoLocal(autorizacao, deps, SEM_PERMISSAO));
+  const valores: unknown[] = [id];
+  const escopo = escopoDoCliente(ator, "u", valores);
+  const where = escopo ? `u.id = $1 and ${escopo}` : "u.id = $1";
+  const linhas = await deps.pool.query<{ foto_chave: string | null }>(
+    `select u.foto_chave from unidade u where ${where}`,
+    valores,
+  );
+  const linha = linhas.rows[0];
+  if (!linha || !linha.foto_chave) {
+    throw new ErroHttp(404, "Foto não encontrada.");
+  }
+  const arquivo = await deps.arquivos.obter({ chave: linha.foto_chave });
+  if (!arquivo) {
+    throw new ErroHttp(404, "Foto não encontrada.");
+  }
+  return arquivo;
+}
+
 export async function criarUnidade(
-  pedido: { autorizacao?: string; corpo: unknown; imagem?: ArquivoRecebido },
+  pedido: { autorizacao?: string; ator?: AtorGestao; corpo: unknown; imagem?: ArquivoRecebido },
   deps: DependenciasUnidade,
   esquema: EsquemaCorpoUnidade,
 ): Promise<Unidade> {
-  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
 
   const lido = esquema.safeParse(pedido.corpo);
   if (!lido.success) {
@@ -198,7 +242,7 @@ export async function criarUnidade(
   const corpo = lido.data;
   const clienteId = await resolverClienteDoCadastro(
     deps.pool,
-    { perfil: "admin", clienteId: null },
+    ator,
     corpo.clienteId,
   );
 
@@ -351,11 +395,18 @@ export async function criarUnidade(
 }
 
 export async function atualizarUnidade(
-  pedido: { autorizacao?: string; id: string; corpo: unknown; imagem?: ArquivoRecebido; removerFoto?: string },
+  pedido: {
+    autorizacao?: string;
+    ator?: AtorGestao;
+    id: string;
+    corpo: unknown;
+    imagem?: ArquivoRecebido;
+    removerFoto?: string;
+  },
   deps: DependenciasUnidade,
   esquema: EsquemaCorpoUnidade,
 ): Promise<Unidade> {
-  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
   recusarClienteIdNaAlteracao(pedido.corpo);
 
   const lido = esquema.safeParse(pedido.corpo);
@@ -371,6 +422,9 @@ export async function atualizarUnidade(
   let unidadeAtualizada: Unidade | null = null;
   try {
     await cliente.query("begin");
+    const valoresAtual: unknown[] = [pedido.id];
+    const escopoAtual = escopoDoCliente(ator, "u", valoresAtual);
+    const whereAtual = escopoAtual ? `u.id = $1 and ${escopoAtual}` : "u.id = $1";
     const atual = await cliente.query<Unidade>(
       `select
          u.id,
@@ -386,8 +440,8 @@ export async function atualizarUnidade(
          to_char(u.criado_em, 'YYYY-MM-DD"T"HH24:MI:SS."Z"') as "criadoEm"
        from unidade u
        join cliente c on c.id = u.cliente_id
-       where u.id = $1 for update of u`,
-      [pedido.id],
+       where ${whereAtual} for update of u`,
+      valoresAtual,
     );
     const linha = atual.rows[0];
     if (!linha) throw new ErroHttp(404, "Unidade não encontrada.");
@@ -439,22 +493,28 @@ export async function atualizarUnidade(
       chaveNova = chaveAnterior;
     }
 
-    await cliente.query(
+    const valoresUpdate: unknown[] = [
+      corpo.nome,
+      corpo.endereco,
+      corpo.telefone,
+      corpo.email,
+      corpo.horarioDeFuncionamento,
+      corpo.responsavel,
+      chaveNova,
+      pedido.id,
+    ];
+    const escopoUpdate = escopoDoCliente(ator, "unidade", valoresUpdate);
+    const whereUpdate = escopoUpdate ? `id = $8 and ${escopoUpdate}` : "id = $8";
+    const atualizado = await cliente.query(
       `update unidade
        set nome = $1, endereco = $2, telefone = $3, email = $4,
            horario_de_funcionamento = $5, responsavel = $6, foto_chave = $7
-       where id = $8`,
-      [
-        corpo.nome,
-        corpo.endereco,
-        corpo.telefone,
-        corpo.email,
-        corpo.horarioDeFuncionamento,
-        corpo.responsavel,
-        chaveNova,
-        pedido.id,
-      ],
+       where ${whereUpdate}`,
+      valoresUpdate,
     );
+    if (atualizado.rowCount !== 1) {
+      throw new ErroHttp(404, "Unidade não encontrada.");
+    }
 
     const campos: [string, string | null, string | null][] = [];
     if (corpo.nome !== linha.nome) campos.push(["nome", linha.nome, corpo.nome]);

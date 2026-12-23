@@ -37,7 +37,17 @@ const portas: PortasAutenticacao = {
   async verificarToken(token) {
     return tokens.get(token) ?? null;
   },
-  async lerUsuario() {
+  async lerUsuario(sub) {
+    for (const item of tokens.values()) {
+      if (item.sub === sub) {
+        return {
+          email: item.email,
+          nome: item.name,
+          papeis: item.papeis ?? [],
+          senhaTemporaria: false,
+        };
+      }
+    }
     throw new Error("admin indisponível");
   },
   async criarUsuario() {
@@ -163,6 +173,11 @@ before(async () => {
     name: "Médico Unidade",
     papeis: ["medicina"],
   });
+  await pool.query(
+    `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+     values ($1, 'teste-unidade-gestao', 'gestao.unidade@todasaude.local', 'Gestão Unidade', 'administrador', 'ativo', 'admin', null)`,
+    [randomUUID()],
+  );
 });
 
 after(async () => {

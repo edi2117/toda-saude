@@ -9,6 +9,7 @@ import {
   Inject,
   Param,
   Post,
+  Req,
   StreamableFile,
   UploadedFile,
   UseFilters,
@@ -18,6 +19,7 @@ import {
 import { FileInterceptor } from "@nestjs/platform-express";
 import type { Pool } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
+import type { AtorGestao } from "../auth/guard.ts";
 import { POOL, PORTAS, type PortasAutenticacao } from "../auth/portas.ts";
 import { ARQUIVOS_CAMPANHA, type PortasArquivo } from "./arquivos.ts";
 import { CampanhaGuard } from "./campanha.guard.ts";
@@ -63,13 +65,18 @@ export class CampanhasController {
   )
   @UseFilters(ImagemInvalidaFilter)
   criar(
+    @Req() pedido: { atorGestao?: AtorGestao },
     @Body() corpo: unknown,
     @UploadedFile() imagem?: ArquivoRecebido,
     @Headers("authorization") autorizacao?: string,
   ) {
     return this.chamar(async () => {
       const esquema = await carregarCorpoCampanhaCriacao(__dirname);
-      return criarCampanha({ autorizacao, corpo, imagem }, this.deps(), esquema);
+      return criarCampanha(
+        { autorizacao, ator: pedido.atorGestao, corpo, imagem },
+        this.deps(),
+        esquema,
+      );
     });
   }
 

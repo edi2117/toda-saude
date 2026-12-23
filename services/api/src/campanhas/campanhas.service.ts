@@ -4,7 +4,12 @@ import { pathToFileURL } from "node:url";
 import { Logger } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
-import { type Dependencias, exigirGestao } from "../auth/guard.ts";
+import {
+  type AtorGestao,
+  type Dependencias,
+  escopoDoCliente,
+  exigirGestaoLocal,
+} from "../auth/guard.ts";
 import { resolverClienteDoCadastro } from "../clientes/clientes.service.ts";
 import type { PortasArquivo } from "./arquivos.ts";
 
@@ -41,6 +46,8 @@ export type Campanha = {
   descricao: string;
   exibirNaWeb: boolean;
   temImagem: boolean;
+  clienteId: string;
+  clienteNome: string;
 };
 
 const importarModulo = new Function(
@@ -106,20 +113,29 @@ function tipoDaImagem(bytes: Buffer): { tipo: string; ext: string } | null {
 export async function listarCampanhas(
   autorizacao: string | undefined,
   deps: DependenciasCampanha,
+  atorRecebido?: AtorGestao,
 ): Promise<Campanha[]> {
-  await exigirGestao(autorizacao, deps, SEM_PERMISSAO);
+  const ator = atorRecebido ?? (await exigirGestaoLocal(autorizacao, deps, SEM_PERMISSAO));
+  const valores: unknown[] = [];
+  const escopo = escopoDoCliente(ator, "c", valores);
+  const where = escopo ? `where ${escopo}` : "";
   const resultado = await deps.pool.query<Campanha>(
     `select
-       id,
-       titulo,
-       subtitulo,
-       to_char(inicio, 'YYYY-MM-DD') as inicio,
-       to_char(fim, 'YYYY-MM-DD') as fim,
-       descricao,
-       exibir_na_web as "exibirNaWeb",
-       imagem_chave is not null as "temImagem"
-     from campanha
-     order by inicio, titulo`,
+       c.id,
+       c.titulo,
+       c.subtitulo,
+       to_char(c.inicio, 'YYYY-MM-DD') as inicio,
+       to_char(c.fim, 'YYYY-MM-DD') as fim,
+       c.descricao,
+       c.exibir_na_web as "exibirNaWeb",
+       c.imagem_chave is not null as "temImagem",
+       c.cliente_id as "clienteId",
+       cl.nome as "clienteNome"
+     from campanha c
+     join cliente cl on cl.id = c.cliente_id
+     ${where}
+     order by c.inicio, c.titulo`,
+    valores,
   );
   return resultado.rows;
 }
@@ -132,14 +148,17 @@ const TIPOS_DE_IMAGEM: Record<string, string> = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function lerImagemCampanha(
-  pedido: { autorizacao?: string; id: string },
+  pedido: { autorizacao?: string; ator?: AtorGestao; id: string },
   deps: DependenciasCampanha,
 ): Promise<{ bytes: Buffer; tipo: string }> {
-  await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
   if (!UUID.test(pedido.id)) throw new ErroHttp(404, "Campanha não encontrada.");
+  const valores: unknown[] = [pedido.id];
+  const escopo = escopoDoCliente(ator, "c", valores);
+  const where = escopo ? `c.id = $1 and ${escopo}` : "c.id = $1";
   const linha = await deps.pool.query<{ chave: string | null }>(
-    "select imagem_chave as chave from campanha where id = $1",
-    [pedido.id],
+    `select c.imagem_chave as chave from campanha c where ${where}`,
+    valores,
   );
   if (linha.rowCount === 0) throw new ErroHttp(404, "Campanha não encontrada.");
   const chave = linha.rows[0]?.chave ?? null;
@@ -158,11 +177,11 @@ export async function lerImagemCampanha(
 }
 
 export async function criarCampanha(
-  pedido: { autorizacao?: string; corpo: unknown; imagem?: ArquivoRecebido },
+  pedido: { autorizacao?: string; ator?: AtorGestao; corpo: unknown; imagem?: ArquivoRecebido },
   deps: DependenciasCampanha,
   esquema: EsquemaCorpoCampanha,
 ): Promise<Campanha> {
-  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
 
   const lido = esquema.safeParse(pedido.corpo);
   if (!lido.success) {
@@ -171,7 +190,7 @@ export async function criarCampanha(
   const corpo = lido.data;
   const clienteId = await resolverClienteDoCadastro(
     deps.pool,
-    { perfil: "admin", clienteId: null },
+    ator,
     corpo.clienteId,
   );
 
@@ -263,15 +282,19 @@ export async function criarCampanha(
       try {
         const resultado = await deps.pool.query<Campanha>(
           `select
-             id,
-             titulo,
-             subtitulo,
-             to_char(inicio, 'YYYY-MM-DD') as inicio,
-             to_char(fim, 'YYYY-MM-DD') as fim,
-             descricao,
-             exibir_na_web as "exibirNaWeb",
-             imagem_chave is not null as "temImagem"
-           from campanha where id = $1`,
+             c.id,
+             c.titulo,
+             c.subtitulo,
+             to_char(c.inicio, 'YYYY-MM-DD') as inicio,
+             to_char(c.fim, 'YYYY-MM-DD') as fim,
+             c.descricao,
+             c.exibir_na_web as "exibirNaWeb",
+             c.imagem_chave is not null as "temImagem",
+             c.cliente_id as "clienteId",
+             cl.nome as "clienteNome"
+           from campanha c
+           join cliente cl on cl.id = c.cliente_id
+           where c.id = $1`,
           [id],
         );
         existente = resultado.rows[0] ?? null;
@@ -302,6 +325,10 @@ export async function criarCampanha(
     cliente?.release();
   }
 
+  const clienteNome =
+    (await deps.pool.query<{ nome: string }>("select nome from cliente where id = $1", [clienteId]))
+      .rows[0]?.nome ?? "";
+
   return {
     id,
     titulo: corpo.titulo,
@@ -311,5 +338,7 @@ export async function criarCampanha(
     descricao: corpo.descricao,
     exibirNaWeb,
     temImagem: chave !== null,
+    clienteId,
+    clienteNome,
   };
 }

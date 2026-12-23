@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 2
 Toca: `services/api/src/clientes/`, `services/api/src/unidades/`, `services/api/src/campanhas/`, `services/api/test/clientes.test.ts`, `services/api/test/unidades.test.ts`, `services/api/test/campanhas.test.ts`

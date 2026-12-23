@@ -61,8 +61,18 @@ const portas: PortasAutenticacao = {
   async verificarToken(token) {
     return tokens.get(token) ?? null;
   },
-  async lerUsuario() {
-    throw new Error("não usado");
+  async lerUsuario(sub) {
+    for (const item of tokens.values()) {
+      if (item.sub === sub) {
+        return {
+          email: item.email,
+          nome: item.name,
+          papeis: item.papeis ?? [],
+          senhaTemporaria: false,
+        };
+      }
+    }
+    throw new Error(`conta ausente: ${sub}`);
   },
   async criarUsuario(login) {
     contasCriadas.push(login);
@@ -798,4 +808,25 @@ test("gestor, profissional e paciente recebem 403 ao criar e alterar cliente", a
   assert.equal(depois.rows[0]!.n, antes.rows[0]!.n);
   const nome = await pool.query<{ nome: string }>("select nome from cliente where id = $1", [id]);
   assert.equal(nome.rows[0]?.nome, "Cliente Novo");
+});
+
+test("gestor vê apenas o próprio cliente em GET /clientes e recebe 404 para outro cliente", async () => {
+  const criado = await pedir("/clientes", {
+    method: "POST",
+    multipart: corpoCliente({ nome: "Cliente Outro B" }),
+  });
+  assert.equal(criado.status, 201);
+  const outroId = (criado.json as { id: string }).id;
+
+  const listaGestor = await pedir("/clientes", { token: "tok-gestor" });
+  assert.equal(listaGestor.status, 200);
+  const itens = listaGestor.json as { id: string }[];
+  assert.equal(itens.length, 1);
+  assert.equal(itens[0]?.id, SEMENTE);
+
+  const proprio = await pedir(`/clientes/${SEMENTE}`, { token: "tok-gestor" });
+  assert.equal(proprio.status, 200);
+
+  const outro = await pedir(`/clientes/${outroId}`, { token: "tok-gestor" });
+  assert.equal(outro.status, 404);
 });
