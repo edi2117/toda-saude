@@ -737,9 +737,14 @@ export async function alterarSituacaoPaciente(
           );
           const usr = usrRes.rows[0];
           if (usr && usr.situacao !== "bloqueado") {
-            await cliente.query("update usuario set situacao = 'bloqueado' where id = $1", [
-              atual.usuario_id,
-            ]);
+            const valoresUsr: unknown[] = [atual.usuario_id];
+            const escopoUsr = escopoDoCliente(ator, "usuario", valoresUsr);
+            const whereUsr = escopoUsr ? `id = $1 and ${escopoUsr}` : "id = $1";
+            const updUsr = await cliente.query(
+              `update usuario set situacao = 'bloqueado' where ${whereUsr}`,
+              valoresUsr,
+            );
+            if (updUsr.rowCount !== 1) throw new ErroHttp(404, "Paciente não encontrado.");
             await cliente.query(
               `insert into auditoria (id, quando, autor_id, ficha, ficha_id, acao, campo, valor_anterior, valor_novo)
                values ($1, now(), $2, 'usuario', $3, 'inativar', 'situacao', $4, 'bloqueado')`,
@@ -785,15 +790,19 @@ export async function alterarSituacaoPaciente(
       if (upd.rowCount !== 1) throw new ErroHttp(404, "Paciente não encontrado.");
 
       if (atual.usuario_id && usr && (ator.perfil === "admin" || usr.inativado_por === null)) {
-        await cliente.query(
+        const valoresUsr: unknown[] = [atual.usuario_id];
+        const escopoUsr = escopoDoCliente(ator, "usuario", valoresUsr);
+        const whereUsr = escopoUsr ? `id = $1 and ${escopoUsr}` : "id = $1";
+        const updUsr = await cliente.query(
           `update usuario
            set situacao = 'ativo',
                motivo_inativacao = null,
                inativado_em = null,
                inativado_por = null
-           where id = $1`,
-          [atual.usuario_id],
+           where ${whereUsr}`,
+          valoresUsr,
         );
+        if (updUsr.rowCount !== 1) throw new ErroHttp(404, "Paciente não encontrado.");
         if (usr.situacao !== "ativo") {
           await cliente.query(
             `insert into auditoria (id, quando, autor_id, ficha, ficha_id, acao, campo, valor_anterior, valor_novo)
