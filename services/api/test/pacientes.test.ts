@@ -94,8 +94,18 @@ const portas: PortasAutenticacao = {
   async verificarToken(token) {
     return tokens.get(token) ?? null;
   },
-  async lerUsuario() {
-    throw new Error("não usado");
+  async lerUsuario(sub) {
+    for (const item of tokens.values()) {
+      if (item.sub === sub) {
+        return {
+          email: item.email,
+          nome: item.name,
+          papeis: item.papeis ?? [],
+          senhaTemporaria: false,
+        };
+      }
+    }
+    throw new Error(`conta ausente: ${sub}`);
   },
   async criarUsuario(login) {
     const id = `conta-${randomUUID()}`;
@@ -159,6 +169,11 @@ before(async () => {
     name: "Médico Teste",
     papeis: ["medicina"],
   });
+  await pool.query(
+    `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+     values ($1, $2, $3, 'Gestor Teste', 'administrador', 'ativo', 'admin', null)`,
+    [randomUUID(), subGestao, emailGestao],
+  );
 });
 
 after(async () => {

@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
-import type { Dependencias } from "../auth/guard.ts";
-import { exigirGestao, recusarClienteIdNaAlteracao } from "../auth/guard.ts";
+import {
+  type AtorGestao,
+  type Dependencias,
+  escopoDoCliente,
+  exigirGestaoLocal,
+  recusarClienteIdNaAlteracao,
+} from "../auth/guard.ts";
 import { derivarCbo } from "./cbo.ts";
 import { fichaDeCorpo, senhaTemporaria, type Corpo, type EsquemaCorpo } from "./criar.ts";
 
@@ -20,6 +25,8 @@ export type Resumo = {
   microarea: string;
   situacao: string;
   temFoto: boolean;
+  clienteId: string;
+  clienteNome: string;
 };
 
 export type Ficha = Resumo & {
@@ -83,6 +90,8 @@ type Linha = {
   tipo_vinculo: string | null;
   carga_horaria: number | null;
   tem_foto?: boolean;
+  cliente_id: string;
+  cliente_nome: string;
 };
 
 type Mudanca = { campo: string; anterior: string | null; novo: string | null };
@@ -90,9 +99,11 @@ type Mudanca = { campo: string; anterior: string | null; novo: string | null };
 const RESUMO = `
   select p.id, u.nome, u.email, p.cbo, p.papel, p.conselho, p.numero_conselho,
          p.uf_conselho, p.unidade, p.equipe, p.microarea, u.situacao,
-         p.foto_chave is not null as tem_foto
+         p.foto_chave is not null as tem_foto,
+         p.cliente_id, c.nome as cliente_nome
   from profissional p
   join usuario u on u.id = p.usuario_id
+  join cliente c on c.id = p.cliente_id
 `;
 
 const FICHA = `
@@ -103,17 +114,20 @@ const FICHA = `
          p.sexo, p.cor, p.etnia, p.naturalidade, p.nacionalidade, p.escolaridade,
          p.telefone, p.cep, p.logradouro, p.numero, p.complemento, p.bairro, p.municipio, p.uf,
          p.cnes, p.cnpj, p.tipo_vinculo, p.carga_horaria,
-         p.foto_chave is not null as tem_foto
+         p.foto_chave is not null as tem_foto,
+         p.cliente_id, c.nome as cliente_nome
   from profissional p
   join usuario u on u.id = p.usuario_id
+  join cliente c on c.id = p.cliente_id
 `;
 
 export async function listarProfissionais(
   autorizacao: string | undefined,
   deps: Dependencias,
   busca?: unknown,
+  atorRecebido?: AtorGestao,
 ): Promise<Resumo[]> {
-  await exigirGestao(autorizacao, deps);
+  const ator = atorRecebido ?? (await exigirGestaoLocal(autorizacao, deps));
   if (busca !== undefined && typeof busca !== "string") {
     throw new ErroHttp(400, "Busca inválida.");
   }
@@ -122,14 +136,22 @@ export async function listarProfissionais(
     throw new ErroHttp(400, "Busca aceita no máximo 200 caracteres.");
   }
   if (texto === "") {
-    const linhas = await deps.pool.query<Linha>(`${RESUMO} order by u.nome, p.id`);
+    const valores: unknown[] = [];
+    const escopo = escopoDoCliente(ator, "p", valores);
+    const where = escopo ? `where ${escopo}` : "";
+    const linhas = await deps.pool.query<Linha>(`${RESUMO} ${where} order by u.nome, p.id`, valores);
     return linhas.rows.map(resumoDe);
   }
   const digitos = texto.replace(/[.\- ]/g, "");
   if (/^\d{3,}$/.test(digitos)) {
+    const valores: unknown[] = [digitos];
+    const escopo = escopoDoCliente(ator, "p", valores);
+    const where = escopo
+      ? `(p.cpf like '%' || $1 || '%') and ${escopo}`
+      : `p.cpf like '%' || $1 || '%'`;
     const linhas = await deps.pool.query<Linha>(
-      `${RESUMO} where p.cpf like '%' || $1 || '%' order by u.nome, p.id`,
-      [digitos],
+      `${RESUMO} where ${where} order by u.nome, p.id`,
+      valores,
     );
     return linhas.rows.map(resumoDe);
   }
@@ -137,9 +159,13 @@ export async function listarProfissionais(
   const dobra = (coluna: string) =>
     `translate(lower(normalize(${coluna}, NFC)), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')` +
     ` like '%' || translate(lower(normalize($1, NFC)), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn') || '%' escape '\\'`;
+  const valores: unknown[] = [trecho];
+  const escopo = escopoDoCliente(ator, "p", valores);
+  const filtroTexto = `(${dobra("u.nome")} or ${dobra("p.unidade")} or ${dobra("p.papel")})`;
+  const where = escopo ? `${filtroTexto} and ${escopo}` : filtroTexto;
   const linhas = await deps.pool.query<Linha>(
-    `${RESUMO} where ${dobra("u.nome")} or ${dobra("p.unidade")} or ${dobra("p.papel")} order by u.nome, p.id`,
-    [trecho],
+    `${RESUMO} where ${where} order by u.nome, p.id`,
+    valores,
   );
   return linhas.rows.map(resumoDe);
 }
@@ -148,20 +174,24 @@ export async function obterProfissional(
   autorizacao: string | undefined,
   id: string,
   deps: Dependencias,
+  atorRecebido?: AtorGestao,
 ): Promise<Ficha> {
-  await exigirGestao(autorizacao, deps);
-  const linhas = await deps.pool.query<Linha>(`${FICHA} where p.id = $1`, [id]);
+  const ator = atorRecebido ?? (await exigirGestaoLocal(autorizacao, deps));
+  const valores: unknown[] = [id];
+  const escopo = escopoDoCliente(ator, "p", valores);
+  const where = escopo ? `p.id = $1 and ${escopo}` : "p.id = $1";
+  const linhas = await deps.pool.query<Linha>(`${FICHA} where ${where}`, valores);
   const linha = linhas.rows[0];
   if (!linha) throw new ErroHttp(404, "Profissional não encontrado.");
   return fichaDe(linha);
 }
 
 export async function atualizarProfissional(
-  pedido: { autorizacao?: string; id: string; corpo: unknown },
+  pedido: { autorizacao?: string; ator?: AtorGestao; id: string; corpo: unknown },
   deps: Dependencias,
   esquema: EsquemaCorpo,
 ): Promise<Ficha> {
-  const ator = await exigirGestao(pedido.autorizacao, deps);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps));
   recusarClienteIdNaAlteracao(pedido.corpo);
   const lido = esquema.safeParse(pedido.corpo);
   if (!lido.success) {
@@ -177,9 +207,10 @@ export async function atualizarProfissional(
   let mudancas: Mudanca[] = [];
   try {
     await cliente.query("begin");
-    const atual = await cliente.query<Linha>(`${FICHA} where p.id = $1 for update of p, u`, [
-      pedido.id,
-    ]);
+    const valoresAtual: unknown[] = [pedido.id];
+    const escopoAtual = escopoDoCliente(ator, "p", valoresAtual);
+    const whereAtual = escopoAtual ? `p.id = $1 and ${escopoAtual}` : "p.id = $1";
+    const atual = await cliente.query<Linha>(`${FICHA} where ${whereAtual} for update of p, u`, valoresAtual);
     const linha = atual.rows[0];
     if (!linha) throw new ErroHttp(404, "Profissional não encontrado.");
 
@@ -213,12 +244,50 @@ export async function atualizarProfissional(
       if ((cnsRepetido.rowCount ?? 0) > 0) throw new ErroHttp(409, "CNS já cadastrado.");
     }
 
-    await cliente.query("update usuario set nome = $1, email = $2 where id = $3", [
-      corpo.nome,
-      email,
-      linha.usuario_id,
-    ]);
-    await cliente.query(
+    const valoresUsrUpd: unknown[] = [corpo.nome, email, linha.usuario_id];
+    const escopoUsrUpd = escopoDoCliente(ator, "usuario", valoresUsrUpd);
+    const whereUsrUpd = escopoUsrUpd ? `id = $3 and ${escopoUsrUpd}` : "id = $3";
+    const updUsr = await cliente.query(
+      `update usuario set nome = $1, email = $2 where ${whereUsrUpd}`,
+      valoresUsrUpd,
+    );
+    if (updUsr.rowCount !== 1) throw new ErroHttp(404, "Profissional não encontrado.");
+
+    const valoresProfUpd: unknown[] = [
+      corpo.cbo,
+      derivado.papel,
+      derivado.conselho,
+      corpo.numeroConselho,
+      corpo.ufConselho,
+      corpo.unidade,
+      corpo.equipe,
+      corpo.microarea,
+      corpo.cpf,
+      corpo.cns === "" ? null : corpo.cns,
+      corpo.nascimento,
+      corpo.sexo,
+      corpo.cor === "" ? null : corpo.cor,
+      corpo.etnia,
+      corpo.naturalidade,
+      corpo.nacionalidade,
+      corpo.escolaridade === "" ? null : corpo.escolaridade,
+      corpo.telefone,
+      corpo.cep === "" ? null : corpo.cep,
+      corpo.logradouro,
+      corpo.numero,
+      corpo.complemento,
+      corpo.bairro,
+      corpo.municipio,
+      corpo.uf === "" ? null : corpo.uf,
+      corpo.cnes === "" ? null : corpo.cnes,
+      corpo.cnpj === "" ? null : corpo.cnpj,
+      corpo.tipoVinculo === "" ? null : corpo.tipoVinculo,
+      corpo.cargaHoraria,
+      pedido.id,
+    ];
+    const escopoProfUpd = escopoDoCliente(ator, "profissional", valoresProfUpd);
+    const whereProfUpd = escopoProfUpd ? `id = $30 and ${escopoProfUpd}` : "id = $30";
+    const updProf = await cliente.query(
       `update profissional
        set cbo = $1, papel = $2, conselho = $3, numero_conselho = $4, uf_conselho = $5,
            unidade = $6, equipe = $7, microarea = $8,
@@ -226,40 +295,10 @@ export async function atualizarProfissional(
            naturalidade = $15, nacionalidade = $16, escolaridade = $17, telefone = $18,
            cep = $19, logradouro = $20, numero = $21, complemento = $22, bairro = $23,
            municipio = $24, uf = $25, cnes = $26, cnpj = $27, tipo_vinculo = $28, carga_horaria = $29
-       where id = $30`,
-      [
-        corpo.cbo,
-        derivado.papel,
-        derivado.conselho,
-        corpo.numeroConselho,
-        corpo.ufConselho,
-        corpo.unidade,
-        corpo.equipe,
-        corpo.microarea,
-        corpo.cpf,
-        corpo.cns === "" ? null : corpo.cns,
-        corpo.nascimento,
-        corpo.sexo,
-        corpo.cor === "" ? null : corpo.cor,
-        corpo.etnia,
-        corpo.naturalidade,
-        corpo.nacionalidade,
-        corpo.escolaridade === "" ? null : corpo.escolaridade,
-        corpo.telefone,
-        corpo.cep === "" ? null : corpo.cep,
-        corpo.logradouro,
-        corpo.numero,
-        corpo.complemento,
-        corpo.bairro,
-        corpo.municipio,
-        corpo.uf === "" ? null : corpo.uf,
-        corpo.cnes === "" ? null : corpo.cnes,
-        corpo.cnpj === "" ? null : corpo.cnpj,
-        corpo.tipoVinculo === "" ? null : corpo.tipoVinculo,
-        corpo.cargaHoraria,
-        pedido.id,
-      ],
+       where ${whereProfUpd}`,
+      valoresProfUpd,
     );
+    if (updProf.rowCount !== 1) throw new ErroHttp(404, "Profissional não encontrado.");
 
     try {
       await deps.portas.atualizarLogin({
@@ -276,7 +315,16 @@ export async function atualizarProfissional(
 
     await cliente.query("commit");
     mudancas = diferencas(linha, corpo, derivado, email);
-    ficha = fichaDeCorpo(linha.id, corpo, derivado, email, linha.situacao, linha.tem_foto === true);
+    ficha = fichaDeCorpo(
+      linha.id,
+      corpo,
+      derivado,
+      email,
+      linha.situacao,
+      linha.tem_foto === true,
+      linha.cliente_id,
+      linha.cliente_nome,
+    );
   } catch (erro) {
     try {
       await cliente.query("rollback");
@@ -305,11 +353,14 @@ export async function atualizarProfissional(
 }
 
 export async function emitirSenhaTemporaria(
-  pedido: { autorizacao?: string; id: string },
+  pedido: { autorizacao?: string; ator?: AtorGestao; id: string },
   deps: Dependencias,
 ): Promise<{ senhaTemporaria: string }> {
-  const ator = await exigirGestao(pedido.autorizacao, deps);
-  const linhas = await deps.pool.query<Linha>(`${FICHA} where p.id = $1`, [pedido.id]);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps));
+  const valores: unknown[] = [pedido.id];
+  const escopo = escopoDoCliente(ator, "p", valores);
+  const where = escopo ? `p.id = $1 and ${escopo}` : "p.id = $1";
+  const linhas = await deps.pool.query<Linha>(`${FICHA} where ${where}`, valores);
   const linha = linhas.rows[0];
   if (!linha) throw new ErroHttp(404, "Profissional não encontrado.");
   if (linha.situacao !== "convite_pendente") {
@@ -341,6 +392,8 @@ function resumoDe(linha: Linha): Resumo {
     microarea: linha.microarea,
     situacao: linha.situacao,
     temFoto: linha.tem_foto === true,
+    clienteId: linha.cliente_id,
+    clienteNome: linha.cliente_nome,
   };
 }
 

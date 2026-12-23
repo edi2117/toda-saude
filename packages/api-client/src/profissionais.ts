@@ -14,6 +14,8 @@ export type ResumoProfissional = {
   microarea: string;
   situacao: string;
   temFoto: boolean;
+  clienteId: string;
+  clienteNome: string;
 };
 
 export type FichaProfissional = ResumoProfissional & {

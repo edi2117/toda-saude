@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { ErroHttp } from "./erro.ts";
 import type { PortasAutenticacao } from "./portas.ts";
-import { tokenDoBearer, resolverIdentidade } from "./guard.ts";
+import { type AtorGestao, exigirGestaoLocal } from "./guard.ts";
 import type { Perfil } from "./perfil-mapper.ts";
 import {
   type CanActivate,
@@ -19,44 +19,12 @@ export type Dependencias = {
 export async function exigirAdminOuGestor(
   autorizacao: string | undefined,
   deps: Dependencias,
-): Promise<{ usuarioId: string; perfil: Perfil; clienteId: string | null }> {
-  const token = tokenDoBearer(autorizacao);
-  if (!token) {
-    throw new ErroHttp(401, "Sessão inválida.");
-  }
-
-  const identidade = await deps.portas.verificarToken(token);
-  if (!identidade?.sub) {
-    throw new ErroHttp(401, "Sessão inválida.");
-  }
-
-  const resolvida = await resolverIdentidade(identidade, deps.portas);
-  if (!resolvida.email) {
-    throw new ErroHttp(401, "Sessão inválida.");
-  }
-
-  const usuario = await deps.pool.query<{
-    id: string;
-    perfil: string;
-    situacao: string;
-    cliente_id: string | null;
-  }>("select id, perfil, situacao, cliente_id from usuario where conta_id = $1", [identidade.sub]);
-
-  const row = usuario.rows[0];
-  if (!row) {
-    throw new ErroHttp(401, "Sessão inválida.");
-  }
-
-  const perfil = row.perfil as Perfil;
-  if (perfil !== "admin" && perfil !== "gestor") {
+): Promise<AtorGestao> {
+  const ator = await exigirGestaoLocal(autorizacao, deps, "Sem permissão.");
+  if (ator.perfil !== "admin" && ator.perfil !== "gestor") {
     throw new ErroHttp(403, "Sem permissão.");
   }
-
-  if (row.situacao === "bloqueado") {
-    throw new ErroHttp(403, "Esta conta está inativa.");
-  }
-
-  return { usuarioId: row.id, perfil, clienteId: row.cliente_id };
+  return ator;
 }
 
 @Injectable()
@@ -69,9 +37,9 @@ export class AdminGestorGuard implements CanActivate {
   async canActivate(contexto: ExecutionContext): Promise<boolean> {
     const pedido = contexto
       .switchToHttp()
-      .getRequest<{ headers: { authorization?: string } }>();
+      .getRequest<{ headers: { authorization?: string }; atorGestao?: AtorGestao }>();
     try {
-      await exigirAdminOuGestor(
+      pedido.atorGestao = await exigirAdminOuGestor(
         pedido.headers.authorization,
         { pool: this.pool, portas: this.portas },
       );

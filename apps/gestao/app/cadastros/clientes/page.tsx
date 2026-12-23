@@ -6,6 +6,7 @@ import { baixarFotoCliente, listarClientes, type Cliente } from "@todasaude/api-
 import { Button } from "@/components/ui/button";
 import { Card, CardFooter } from "@/components/ui/card";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { garantirUsuarioDaSessao } from "../profissionais/credencial";
 import { esquecerToken } from "../profissionais/sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "../profissionais/acesso";
 
@@ -73,6 +74,7 @@ function AvatarCliente({
 
 export default function PaginaClientes() {
   const { sessao } = useSessao();
+  const [ehAdmin, setEhAdmin] = useState(false);
   const [fichas, setFichas] = useState<Cliente[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
@@ -82,6 +84,9 @@ export default function PaginaClientes() {
   useEffect(() => {
     if (sessao.estado !== "token") return;
     let ativo = true;
+    void garantirUsuarioDaSessao().then((usuario) => {
+      if (ativo) setEhAdmin(usuario?.perfil === "admin");
+    });
     void listarClientes(urlDaApiPublica(), sessao.token).then((resposta) => {
       if (!ativo) return;
       if (!resposta.ok) {
@@ -134,9 +139,11 @@ export default function PaginaClientes() {
           <h1 className="text-3xl font-semibold tracking-tight text-foreground">Clientes</h1>
           <p className="mt-0.5 text-sm text-muted-foreground">{resumoContagem}</p>
         </div>
-        <Button asChild size="lg">
-          <Link href="/cadastros/clientes/novo">Novo cliente</Link>
-        </Button>
+        {ehAdmin ? (
+          <Button asChild size="lg">
+            <Link href="/cadastros/clientes/novo">Novo cliente</Link>
+          </Button>
+        ) : null}
       </div>
 
       <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

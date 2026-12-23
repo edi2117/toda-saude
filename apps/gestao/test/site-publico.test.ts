@@ -73,7 +73,10 @@ test("entrar pede login e senha", () => {
   assert.equal(entrar.login, "Login");
   assert.equal(entrar.senha, "Senha");
   assert.equal(entrar.erro, "Login ou senha não conferem.");
-  assert.equal(entrar.esqueci, "Esqueci a senha");
+  assert.equal(
+    entrar.esqueci,
+    "Esqueceu a senha? Peça a redefinição a quem opera o sistema.",
+  );
   assert.equal(entrar.destino, "/administracao");
   assert.equal(entrar.href, "/cadastrar");
   const fonte = readFileSync(
@@ -88,6 +91,33 @@ test("entrar pede login e senha", () => {
   assert.equal(fonte.includes("entrar.erro"), true);
   assert.equal(fonte.includes("entrar.esqueci"), true);
   assert.equal(fonte.includes("entrar.destino"), true);
+  assert.equal(fonte.includes("/entrar/esqueci"), false);
+  assert.equal(fonte.includes("urlEsqueciSenha"), false);
+});
+
+test("entrar/esqueci mantém redefinirSenha e remove kicker da gestão", () => {
+  const fonte = readFileSync(
+    fileURLToPath(new URL("../app/(publico)/entrar/esqueci/formulario.tsx", import.meta.url)),
+    "utf8",
+  );
+  assert.equal(fonte.includes("redefinirSenha"), true);
+  assert.equal(fonte.includes("Acesso da Gestão"), false);
+});
+
+test("entrar/primeira-senha valida confirmação, troca senha e apaga token", () => {
+  const fonte = readFileSync(
+    fileURLToPath(
+      new URL("../app/(publico)/entrar/primeira-senha/formulario.tsx", import.meta.url),
+    ),
+    "utf8",
+  );
+  assert.equal(fonte.includes('type="password"'), true);
+  assert.equal(fonte.includes("<form"), true);
+  assert.equal(fonte.includes("As senhas não conferem."), true);
+  assert.equal(fonte.includes("Senha atualizada. Entre de novo com ela."), true);
+  assert.equal(fonte.includes("lerToken"), true);
+  assert.equal(fonte.includes("esquecerToken"), true);
+  assert.equal(fonte.includes("trocarPrimeiraSenha"), true);
 });
 
 test("cadastro e contato não afirmam envio", () => {
@@ -101,10 +131,13 @@ test("o site público não envia senha nem formulário", () => {
     join("entrar", "formulario.tsx"),
     join("entrar", "esqueci", "formulario.tsx"),
   ];
+  const primeiraSenha = join("entrar", "primeira-senha", "formulario.tsx");
+  const proibidosPrimeiraSenha = ["method=", "sendBeacon", "location.href", '"use server"'];
   for (const arquivo of arquivos(raiz)) {
     if (formulariosAuth.some((sufixo) => arquivo.endsWith(sufixo))) continue;
     const fonte = readFileSync(arquivo, "utf8");
-    for (const trecho of proibidos) {
+    const lista = arquivo.endsWith(primeiraSenha) ? proibidosPrimeiraSenha : proibidos;
+    for (const trecho of lista) {
       assert.equal(fonte.includes(trecho), false, `${arquivo} contém ${trecho}`);
     }
   }

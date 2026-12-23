@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { listarUnidades, type Unidade } from "@todasaude/api-client";
+import { baixarFotoUnidade, listarUnidades, type Unidade } from "@todasaude/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardFooter } from "@/components/ui/card";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { garantirUsuarioDaSessao } from "../profissionais/credencial";
 import { esquecerToken } from "../profissionais/sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "../profissionais/acesso";
 
@@ -15,8 +16,59 @@ const TAMANHO_PAGINA = 20;
 const CLASSE_CAMPO_BUSCA =
   "h-11 w-full rounded-lg border border-border bg-background px-3.5 text-sm text-foreground shadow-2xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1";
 
+function FotoUnidade({
+  id,
+  nome,
+  fotoChave,
+  token,
+}: {
+  id: string;
+  nome: string;
+  fotoChave: string | null;
+  token: string;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!fotoChave) {
+      setUrl(null);
+      return;
+    }
+    let ativo = true;
+    let criada: string | null = null;
+    void baixarFotoUnidade(urlDaApiPublica(), token, id).then((resposta) => {
+      if (!ativo || !resposta.ok) return;
+      criada = URL.createObjectURL(resposta.corpo);
+      setUrl(criada);
+    });
+    return () => {
+      ativo = false;
+      if (criada) URL.revokeObjectURL(criada);
+    };
+  }, [id, fotoChave, token]);
+
+  if (url) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={url}
+        alt={`Foto de ${nome}`}
+        width={56}
+        height={40}
+        className="h-10 w-14 rounded-md border border-border object-cover shadow-2xs"
+      />
+    );
+  }
+  return (
+    <div className="flex h-10 w-14 items-center justify-center rounded-md border border-dashed border-border bg-muted/50 text-[11px] font-medium text-muted-foreground">
+      Sem foto
+    </div>
+  );
+}
+
 export default function PaginaUnidades() {
   const { sessao } = useSessao();
+  const [ehAdmin, setEhAdmin] = useState(false);
   const [fichas, setFichas] = useState<Unidade[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
@@ -31,6 +83,9 @@ export default function PaginaUnidades() {
   useEffect(() => {
     if (sessao.estado !== "token") return;
     let ativo = true;
+    void garantirUsuarioDaSessao().then((usuario) => {
+      if (ativo) setEhAdmin(usuario?.perfil === "admin");
+    });
     void listarUnidades(urlDaApiPublica(), sessao.token).then((resposta) => {
       if (!ativo) return;
       if (!resposta.ok) {
@@ -114,7 +169,6 @@ export default function PaginaUnidades() {
     return <p className="text-muted-foreground">Consultando a API…</p>;
   }
 
-  const baseApi = urlDaApiPublica();
   const resumoContagem =
     total === 0
       ? filtrando
@@ -194,6 +248,7 @@ export default function PaginaUnidades() {
               <TableRow className="bg-muted/30">
                 <TableHead scope="col" className="w-20">Foto</TableHead>
                 <TableHead scope="col" className="min-w-48">Nome</TableHead>
+                {ehAdmin ? <TableHead scope="col" className="min-w-40">Cliente</TableHead> : null}
                 <TableHead scope="col" className="min-w-56">Endereço</TableHead>
                 <TableHead scope="col" className="w-36">Telefone</TableHead>
                 <TableHead scope="col" className="min-w-48">E-mail</TableHead>
@@ -205,7 +260,7 @@ export default function PaginaUnidades() {
             <TableBody>
               {fatia.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-14 text-center">
+                  <TableCell colSpan={ehAdmin ? 9 : 8} className="py-14 text-center">
                     <p className="text-base font-medium text-foreground">
                       {filtrando ? "Nenhuma unidade encontrada." : "Nenhuma unidade cadastrada."}
                     </p>
@@ -227,20 +282,12 @@ export default function PaginaUnidades() {
                 fatia.map((unidade) => (
                   <TableRow key={unidade.id} className="group">
                     <TableCell className="py-2.5">
-                      {unidade.fotoChave ? (
-                        <img
-                          src={`${baseApi}/unidades/${unidade.id}/foto?v=${encodeURIComponent(unidade.fotoChave)}`}
-                          alt={`Foto de ${unidade.nome}`}
-                          width={56}
-                          height={40}
-                          loading="lazy"
-                          className="h-10 w-14 rounded-md border border-border object-cover shadow-2xs"
-                        />
-                      ) : (
-                        <div className="flex h-10 w-14 items-center justify-center rounded-md border border-dashed border-border bg-muted/50 text-[11px] font-medium text-muted-foreground">
-                          Sem foto
-                        </div>
-                      )}
+                      <FotoUnidade
+                        id={unidade.id}
+                        nome={unidade.nome}
+                        fotoChave={unidade.fotoChave}
+                        token={sessao.token}
+                      />
                     </TableCell>
                     <TableCell className="whitespace-normal py-3">
                       <Link
@@ -250,6 +297,11 @@ export default function PaginaUnidades() {
                         {unidade.nome}
                       </Link>
                     </TableCell>
+                    {ehAdmin ? (
+                      <TableCell className="whitespace-normal py-3 text-foreground/90">
+                        {unidade.clienteNome ?? "—"}
+                      </TableCell>
+                    ) : null}
                     <TableCell className="whitespace-normal py-3 text-foreground/90">
                       {unidade.endereco}
                     </TableCell>

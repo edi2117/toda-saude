@@ -42,7 +42,11 @@ test("critério 3: o botão fica inativo antes do await e volta em caso de falha
 
 test("a página usa o componente ListaCampanhas e o botão Nova campanha", () => {
   assert.ok(lista.includes('import { ListaCampanhas } from "@/components/lista-campanhas"'));
-  assert.ok(lista.includes("<ListaCampanhas campanhas={campanhas} base={urlDaApiPublica()} token={sessao.token} />"));
+  assert.ok(lista.includes("<ListaCampanhas"));
+  assert.ok(lista.includes("campanhas={campanhas}"));
+  assert.ok(lista.includes("base={urlDaApiPublica()}"));
+  assert.ok(lista.includes("token={sessao.token}"));
+  assert.ok(lista.includes("mostrarCliente={ehAdmin}"));
   assert.ok(lista.includes("Nova campanha"));
   assert.equal(lista.includes("<table"), false);
   assert.equal(lista.includes('className="panel"'), false);

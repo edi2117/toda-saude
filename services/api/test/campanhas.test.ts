@@ -47,7 +47,17 @@ const portas: PortasAutenticacao = {
   async verificarToken(token) {
     return tokens.get(token) ?? null;
   },
-  async lerUsuario() {
+  async lerUsuario(sub) {
+    for (const item of tokens.values()) {
+      if (item.sub === sub) {
+        return {
+          email: item.email,
+          nome: item.name,
+          papeis: item.papeis ?? [],
+          senhaTemporaria: false,
+        };
+      }
+    }
     throw new Error("admin indisponível");
   },
   async criarUsuario() {
@@ -184,6 +194,11 @@ before(async () => {
     name: "Gestão Bloqueada",
     papeis: ["gestao"],
   });
+  await pool.query(
+    `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+     values ($1, 'teste-campanha-gestao', 'gestao.campanha@todasaude.local', 'Gestão Campanha', 'administrador', 'ativo', 'admin', null)`,
+    [randomUUID()],
+  );
 });
 
 after(async () => {
@@ -1220,7 +1235,9 @@ test("sem token e com 5000001 bytes responde 401; 5000001 bytes com token respon
   } finally {
     await app.close();
     await limparCampanhas(criados.splice(0));
-    await pool.query("delete from usuario where conta_id like 'teste-campanha-%'");
+    await pool.query(
+      "delete from usuario where conta_id like 'teste-campanha-%' and conta_id <> 'teste-campanha-gestao'",
+    );
     rmSync(saidaDoServidorDeTeste(), { recursive: true, force: true });
   }
 });
@@ -1257,7 +1274,9 @@ test("POST multipart válido responde 201 e guarda a imagem", async () => {
   } finally {
     await app.close();
     await limparCampanhas(criados.splice(0));
-    await pool.query("delete from usuario where conta_id like 'teste-campanha-%'");
+    await pool.query(
+      "delete from usuario where conta_id like 'teste-campanha-%' and conta_id <> 'teste-campanha-gestao'",
+    );
     rmSync(saidaDoServidorDeTeste(), { recursive: true, force: true });
   }
 });
@@ -1403,7 +1422,9 @@ test("GET /campanhas/:id/imagem pela HTTP devolve os bytes com os cabeçalhos do
   } finally {
     await app.close();
     await limparCampanhas(criados.splice(0));
-    await pool.query("delete from usuario where conta_id like 'teste-campanha-%'");
+    await pool.query(
+      "delete from usuario where conta_id like 'teste-campanha-%' and conta_id <> 'teste-campanha-gestao'",
+    );
     rmSync(saidaDoServidorDeTeste(), { recursive: true, force: true });
   }
 });

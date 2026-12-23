@@ -11,6 +11,7 @@ export type UsuarioAdmin = {
   nome?: string;
   username?: string;
   papeis: string[];
+  senhaTemporaria?: boolean;
 };
 
 export type NovoLogin = {
@@ -36,6 +37,7 @@ export type PortasAutenticacao = {
   apagarUsuario(id: string): Promise<void>;
   atualizarLogin(pedido: AtualizacaoLogin): Promise<void>;
   definirSenhaTemporaria(id: string, senha: string): Promise<void>;
+  definirSenhaDefinitiva?(id: string, senha: string): Promise<void>;
   lerAcoesRequeridas(id: string): Promise<string[]>;
 };
 

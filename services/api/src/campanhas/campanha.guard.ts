@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import type { Pool } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
-import { exigirGestao } from "../auth/guard.ts";
+import { type AtorGestao, exigirGestaoLocal } from "../auth/guard.ts";
 import { POOL, PORTAS, type PortasAutenticacao } from "../auth/portas.ts";
 
 @Injectable()
@@ -20,9 +20,9 @@ export class CampanhaGuard implements CanActivate {
   async canActivate(contexto: ExecutionContext): Promise<boolean> {
     const pedido = contexto
       .switchToHttp()
-      .getRequest<{ headers: { authorization?: string } }>();
+      .getRequest<{ headers: { authorization?: string }; atorGestao?: AtorGestao }>();
     try {
-      await exigirGestao(
+      pedido.atorGestao = await exigirGestaoLocal(
         pedido.headers.authorization,
         { pool: this.pool, portas: this.portas },
         "Sem permissão para cadastrar campanha.",

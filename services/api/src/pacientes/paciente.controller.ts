@@ -12,6 +12,7 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
   UploadedFile,
   UseFilters,
@@ -21,6 +22,7 @@ import {
 import { FileInterceptor } from "@nestjs/platform-express";
 import type { Pool } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
+import { type AtorGestao, registrarConflitoDoGestor } from "../auth/guard.ts";
 import { POOL, PORTAS, type PortasAutenticacao } from "../auth/portas.ts";
 import { ARQUIVOS_PACIENTE, type PortasArquivo } from "./paciente.arquivos.ts";
 import { PacienteFotoErro } from "./paciente.foto-erro.ts";
@@ -44,6 +46,13 @@ import {
   salvarConvenioPaciente,
 } from "./paciente.service.ts";
 
+type PedidoPaciente = {
+  atorGestao?: AtorGestao;
+  method?: string;
+  path?: string;
+  url?: string;
+};
+
 @Controller()
 export class PacienteController {
   constructor(
@@ -64,11 +73,19 @@ export class PacienteController {
   @Post("pacientes")
   @HttpCode(201)
   @UseGuards(PacienteGuard)
-  criar(@Body() corpo: unknown, @Headers("authorization") autorizacao?: string) {
+  criar(
+    @Req() pedido: PedidoPaciente,
+    @Body() corpo: unknown,
+    @Headers("authorization") autorizacao?: string,
+  ) {
     return this.chamar(async () => {
       const esquemas = await carregarEsquemasPaciente(__dirname);
-      return criarPaciente({ autorizacao, corpo }, this.deps(), esquemas);
-    });
+      return criarPaciente(
+        { autorizacao, ator: pedido.atorGestao, corpo },
+        this.deps(),
+        esquemas,
+      );
+    }, pedido);
   }
 
   @Get("pacientes/:id")
@@ -79,47 +96,73 @@ export class PacienteController {
   @Patch("pacientes/:id")
   @UseGuards(PacienteGuard)
   atualizar(
+    @Req() pedido: PedidoPaciente,
     @Param("id") id: string,
     @Body() corpo: unknown,
     @Headers("authorization") autorizacao?: string,
   ) {
     return this.chamar(async () => {
       const esquemas = await carregarEsquemasPaciente(__dirname);
-      return atualizarPaciente({ autorizacao, id, corpo }, this.deps(), esquemas);
-    });
+      return atualizarPaciente(
+        { autorizacao, ator: pedido.atorGestao, id, corpo },
+        this.deps(),
+        esquemas,
+      );
+    }, pedido);
   }
 
   @Patch("pacientes/:id/situacao")
   @UseGuards(PacienteGuard)
   alterarSituacao(
+    @Req() pedido: PedidoPaciente,
     @Param("id") id: string,
     @Body() corpo: unknown,
     @Headers("authorization") autorizacao?: string,
   ) {
     return this.chamar(async () => {
       const esquemas = await carregarEsquemasPaciente(__dirname);
-      return alterarSituacaoPaciente({ autorizacao, id, corpo }, this.deps(), esquemas);
-    });
+      return alterarSituacaoPaciente(
+        { autorizacao, ator: pedido.atorGestao, id, corpo },
+        this.deps(),
+        esquemas,
+      );
+    }, pedido);
   }
 
   @Post("pacientes/:id/senha-temporaria")
   @HttpCode(200)
   @UseGuards(PacienteGuard)
-  senha(@Param("id") id: string, @Headers("authorization") autorizacao?: string) {
-    return this.chamar(() => emitirSenhaTemporariaPaciente({ autorizacao, id }, this.deps()));
+  senha(
+    @Req() pedido: PedidoPaciente,
+    @Param("id") id: string,
+    @Headers("authorization") autorizacao?: string,
+  ) {
+    return this.chamar(
+      () =>
+        emitirSenhaTemporariaPaciente(
+          { autorizacao, ator: pedido.atorGestao, id },
+          this.deps(),
+        ),
+      pedido,
+    );
   }
 
   @Put("pacientes/:id/convenio")
   @UseGuards(PacienteGuard)
   salvarConvenio(
+    @Req() pedido: PedidoPaciente,
     @Param("id") id: string,
     @Body() corpo: unknown,
     @Headers("authorization") autorizacao?: string,
   ) {
     return this.chamar(async () => {
       const esquemas = await carregarEsquemasPaciente(__dirname);
-      return salvarConvenioPaciente({ autorizacao, id, corpo }, this.deps(), esquemas);
-    });
+      return salvarConvenioPaciente(
+        { autorizacao, ator: pedido.atorGestao, id, corpo },
+        this.deps(),
+        esquemas,
+      );
+    }, pedido);
   }
 
   @Post("pacientes/:id/foto")
@@ -172,20 +215,31 @@ export class PacienteController {
   @Post("pacientes/:id/prontuario/demo")
   @HttpCode(200)
   @UseGuards(PacienteGuard)
-  semearDemoGestao(@Param("id") id: string, @Headers("authorization") autorizacao?: string) {
-    return this.chamar(() => semearProntuarioGestao(autorizacao, id, this.deps()));
+  semearDemoGestao(
+    @Req() pedido: PedidoPaciente,
+    @Param("id") id: string,
+    @Headers("authorization") autorizacao?: string,
+  ) {
+    return this.chamar(
+      () => semearProntuarioGestao(autorizacao, id, this.deps(), pedido.atorGestao),
+      pedido,
+    );
   }
 
   private deps() {
     return { pool: this.pool, portas: this.portas };
   }
 
-  private async chamar<T>(acao: () => Promise<T>): Promise<T> {
+  private async chamar<T>(acao: () => Promise<T>, pedido?: PedidoPaciente): Promise<T> {
     try {
       return await acao();
     } catch (erro) {
       if (erro instanceof ErroHttp) {
-        throw new HttpException({ mensagem: erro.message }, erro.status);
+        const mensagem =
+          erro.status === 409
+            ? registrarConflitoDoGestor(pedido?.atorGestao, erro.message, pedido)
+            : erro.message;
+        throw new HttpException({ mensagem }, erro.status);
       }
       throw erro;
     }

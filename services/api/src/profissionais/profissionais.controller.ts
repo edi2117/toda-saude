@@ -11,6 +11,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
   UploadedFile,
   UseFilters,
@@ -19,6 +20,11 @@ import {
 import { FileInterceptor } from "@nestjs/platform-express";
 import type { Pool } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
+import {
+  type AtorGestao,
+  exigirGestaoLocal,
+  registrarConflitoDoGestor,
+} from "../auth/guard.ts";
 import { POOL, PORTAS, type PortasAutenticacao } from "../auth/portas.ts";
 import { ARQUIVOS_PROFISSIONAL, type PortasArquivo } from "./arquivos.ts";
 import { FotoErro } from "./foto-erro.ts";
@@ -29,13 +35,24 @@ import {
   lerFotoProfissional,
   removerFotoProfissional,
 } from "./foto.ts";
-import { carregarCorpoProfissional, carregarCorpoProfissionalCriacao, criarProfissional } from "./criar.ts";
+import {
+  carregarCorpoProfissional,
+  carregarCorpoProfissionalCriacao,
+  criarProfissional,
+} from "./criar.ts";
 import {
   atualizarProfissional,
   emitirSenhaTemporaria,
   listarProfissionais,
   obterProfissional,
 } from "./profissionais.service.ts";
+
+type PedidoProfissional = {
+  atorGestao?: AtorGestao;
+  method?: string;
+  path?: string;
+  url?: string;
+};
 
 @Controller()
 export class ProfissionaisController {
@@ -47,33 +64,54 @@ export class ProfissionaisController {
 
   @Post("profissionais")
   @HttpCode(201)
-  criar(@Body() corpo: unknown, @Headers("authorization") autorizacao?: string) {
+  criar(
+    @Req() pedido: PedidoProfissional,
+    @Body() corpo: unknown,
+    @Headers("authorization") autorizacao?: string,
+  ) {
     return this.chamar(async () => {
+      const ator = await this.autenticar(pedido, autorizacao);
       const esquema = await carregarCorpoProfissionalCriacao(__dirname);
-      return criarProfissional({ autorizacao, corpo }, this.deps(), esquema);
-    });
+      return criarProfissional({ autorizacao, ator, corpo }, this.deps(), esquema);
+    }, pedido);
   }
 
   @Get("profissionais")
-  listar(@Query("q") busca?: unknown, @Headers("authorization") autorizacao?: string) {
-    return this.chamar(() => listarProfissionais(autorizacao, this.deps(), busca));
+  listar(
+    @Req() pedido: PedidoProfissional,
+    @Query("q") busca?: unknown,
+    @Headers("authorization") autorizacao?: string,
+  ) {
+    return this.chamar(async () => {
+      const ator = await this.autenticar(pedido, autorizacao);
+      return listarProfissionais(autorizacao, this.deps(), busca, ator);
+    }, pedido);
   }
 
   @Get("profissionais/:id")
-  obter(@Param("id") id: string, @Headers("authorization") autorizacao?: string) {
-    return this.chamar(() => obterProfissional(autorizacao, id, this.deps()));
+  obter(
+    @Req() pedido: PedidoProfissional,
+    @Param("id") id: string,
+    @Headers("authorization") autorizacao?: string,
+  ) {
+    return this.chamar(async () => {
+      const ator = await this.autenticar(pedido, autorizacao);
+      return obterProfissional(autorizacao, id, this.deps(), ator);
+    }, pedido);
   }
 
   @Patch("profissionais/:id")
   atualizar(
+    @Req() pedido: PedidoProfissional,
     @Param("id") id: string,
     @Body() corpo: unknown,
     @Headers("authorization") autorizacao?: string,
   ) {
     return this.chamar(async () => {
+      const ator = await this.autenticar(pedido, autorizacao);
       const esquema = await carregarCorpoProfissional(__dirname);
-      return atualizarProfissional({ autorizacao, id, corpo }, this.deps(), esquema);
-    });
+      return atualizarProfissional({ autorizacao, ator, id, corpo }, this.deps(), esquema);
+    }, pedido);
   }
 
   @Post("profissionais/:id/foto")
@@ -85,30 +123,41 @@ export class ProfissionaisController {
     }),
   )
   enviarFoto(
+    @Req() pedido: PedidoProfissional,
     @Param("id") id: string,
     @UploadedFile() arquivo?: ArquivoRecebido,
     @Headers("authorization") autorizacao?: string,
   ) {
-    return this.chamar(() =>
-      guardarFotoProfissional({ autorizacao, id, arquivo }, this.deps(), this.arquivos),
-    );
+    return this.chamar(async () => {
+      const ator = await this.autenticar(pedido, autorizacao);
+      return guardarFotoProfissional({ autorizacao, ator, id, arquivo }, this.deps(), this.arquivos);
+    }, pedido);
   }
 
   @Delete("profissionais/:id/foto")
   @HttpCode(200)
-  removerFoto(@Param("id") id: string, @Headers("authorization") autorizacao?: string) {
-    return this.chamar(() => removerFotoProfissional({ autorizacao, id }, this.deps(), this.arquivos));
+  removerFoto(
+    @Req() pedido: PedidoProfissional,
+    @Param("id") id: string,
+    @Headers("authorization") autorizacao?: string,
+  ) {
+    return this.chamar(async () => {
+      const ator = await this.autenticar(pedido, autorizacao);
+      return removerFotoProfissional({ autorizacao, ator, id }, this.deps(), this.arquivos);
+    }, pedido);
   }
 
   @Get("profissionais/:id/foto")
   async foto(
+    @Req() pedido: PedidoProfissional,
     @Param("id") id: string,
     @Res() resposta: { set(cabecalhos: Record<string, string>): void; send(corpo: Buffer): void },
     @Headers("authorization") autorizacao?: string,
   ) {
-    const arquivo = await this.chamar(() =>
-      lerFotoProfissional({ autorizacao, id }, this.deps(), this.arquivos),
-    );
+    const arquivo = await this.chamar(async () => {
+      const ator = await this.autenticar(pedido, autorizacao);
+      return lerFotoProfissional({ autorizacao, ator, id }, this.deps(), this.arquivos);
+    }, pedido);
     resposta.set({
       "Content-Type": arquivo.tipo,
       "Cache-Control": "private, no-store",
@@ -119,20 +168,40 @@ export class ProfissionaisController {
 
   @Post("profissionais/:id/senha-temporaria")
   @HttpCode(200)
-  senha(@Param("id") id: string, @Headers("authorization") autorizacao?: string) {
-    return this.chamar(() => emitirSenhaTemporaria({ autorizacao, id }, this.deps()));
+  senha(
+    @Req() pedido: PedidoProfissional,
+    @Param("id") id: string,
+    @Headers("authorization") autorizacao?: string,
+  ) {
+    return this.chamar(async () => {
+      const ator = await this.autenticar(pedido, autorizacao);
+      return emitirSenhaTemporaria({ autorizacao, ator, id }, this.deps());
+    }, pedido);
+  }
+
+  private async autenticar(
+    pedido: PedidoProfissional,
+    autorizacao: string | undefined,
+  ): Promise<AtorGestao> {
+    const ator = await exigirGestaoLocal(autorizacao, this.deps());
+    pedido.atorGestao = ator;
+    return ator;
   }
 
   private deps() {
     return { pool: this.pool, portas: this.portas };
   }
 
-  private async chamar<T>(acao: () => Promise<T>): Promise<T> {
+  private async chamar<T>(acao: () => Promise<T>, pedido?: PedidoProfissional): Promise<T> {
     try {
       return await acao();
     } catch (erro) {
       if (erro instanceof ErroHttp) {
-        throw new HttpException({ mensagem: erro.message }, erro.status);
+        const mensagem =
+          erro.status === 409
+            ? registrarConflitoDoGestor(pedido?.atorGestao, erro.message, pedido)
+            : erro.message;
+        throw new HttpException({ mensagem }, erro.status);
       }
       throw erro;
     }

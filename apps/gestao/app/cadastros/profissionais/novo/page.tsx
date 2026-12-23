@@ -11,6 +11,7 @@ import {
   type CorpoProfissional,
 } from "@todasaude/api-client";
 import { clienteEscolhidoInicial, corpoComCliente } from "@/lib/cliente-cadastro";
+import { garantirUsuarioDaSessao } from "../credencial";
 import { esquecerToken } from "../sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "../acesso";
 import { corpoVazio, FormularioProfissional } from "../formulario";
@@ -23,6 +24,7 @@ export default function NovoProfissional() {
   const [cbos, setCbos] = useState<CboItem[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [clienteId, setClienteId] = useState("");
+  const [ehAdmin, setEhAdmin] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
   const [senha, setSenha] = useState<string | null>(null);
@@ -38,20 +40,8 @@ export default function NovoProfissional() {
   useEffect(() => {
     if (sessao.estado !== "token") return;
     let ativo = true;
-    void listarCbos(urlDaApiPublica(), sessao.token).then((resposta) => {
-      if (!ativo) return;
-      if (!resposta.ok) {
-        if (resposta.status === 401) {
-          esquecerToken();
-          setErro("Sessão inválida.");
-        }
-        else if (resposta.status === 403) setNegado(true);
-        else setErro(resposta.mensagem);
-        return;
-      }
-      setCbos(resposta.corpo);
-    });
-    void listarClientes(urlDaApiPublica(), sessao.token).then((resposta) => {
+    const token = sessao.token;
+    void listarCbos(urlDaApiPublica(), token).then((resposta) => {
       if (!ativo) return;
       if (!resposta.ok) {
         if (resposta.status === 401) {
@@ -61,8 +51,26 @@ export default function NovoProfissional() {
         else setErro(resposta.mensagem);
         return;
       }
-      setClientes(resposta.corpo);
-      setClienteId(clienteEscolhidoInicial(resposta.corpo));
+      setCbos(resposta.corpo);
+    });
+    void garantirUsuarioDaSessao().then((usuario) => {
+      if (!ativo) return;
+      const admin = usuario?.perfil === "admin";
+      setEhAdmin(admin);
+      if (!admin) return;
+      void listarClientes(urlDaApiPublica(), token).then((resposta) => {
+        if (!ativo) return;
+        if (!resposta.ok) {
+          if (resposta.status === 401) {
+            esquecerToken();
+            setErro("Sessão inválida.");
+          } else if (resposta.status === 403) setNegado(true);
+          else setErro(resposta.mensagem);
+          return;
+        }
+        setClientes(resposta.corpo);
+        setClienteId(clienteEscolhidoInicial(resposta.corpo));
+      });
     });
     return () => {
       ativo = false;
@@ -75,7 +83,11 @@ export default function NovoProfissional() {
     setErro(null);
     try {
       if (!criadoId.current) {
-        const resposta = await criarProfissional(urlDaApiPublica(), sessao.token, corpoComCliente(valor, clienteId));
+        const resposta = await criarProfissional(
+          urlDaApiPublica(),
+          sessao.token,
+          corpoComCliente(valor, ehAdmin ? clienteId : ""),
+        );
         if (!resposta.ok) {
           if (resposta.status === 401) {
             esquecerToken();
@@ -109,6 +121,7 @@ export default function NovoProfissional() {
         <p>{senha}</p>
         <p>Esta senha não aparece de novo.</p>
         <p>http://localhost:3012/entrar</p>
+        <p>Para definir a senha, abra /entrar/esqueci na gestão.</p>
         {erro ? <p style={{ fontSize: 14, color: "#9f1239" }}>{erro}</p> : null}
         {erro && arquivo ? (
           <button className="btn primary" type="button" onClick={() => void salvar()}>
@@ -146,8 +159,8 @@ export default function NovoProfissional() {
         <FormularioProfissional
           valor={valor}
           cbos={cbos}
-          clientes={clientes}
-          clienteId={clienteId}
+          clientes={ehAdmin ? clientes : undefined}
+          clienteId={ehAdmin ? clienteId : ""}
           aoMudarCliente={setClienteId}
           erro={erro}
           aoMudar={setValor}

@@ -14,6 +14,7 @@ import { Card, CardFooter } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { mostrarAviso } from "../../aviso";
+import { garantirUsuarioDaSessao } from "../profissionais/credencial";
 import { esquecerToken } from "../profissionais/sessao";
 import { urlDaApiPublica, useSessao } from "../profissionais/acesso";
 import { calcularIdade, formatarCpf, formatarDataBr, formatarTelefone, iniciaisDoNome } from "./formato";
@@ -79,6 +80,7 @@ function AvatarPaciente({
 
 export default function PaginaPacientes() {
   const { sessao } = useSessao();
+  const [ehAdmin, setEhAdmin] = useState(false);
   const [pacientes, setPacientes] = useState<Paciente[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
@@ -103,6 +105,9 @@ export default function PaginaPacientes() {
   useEffect(() => {
     if (sessao.estado !== "token") return;
     let ativo = true;
+    void garantirUsuarioDaSessao().then((usuario) => {
+      if (ativo) setEhAdmin(usuario?.perfil === "admin");
+    });
     void listarPacientes(urlDaApiPublica(), sessao.token).then((resposta) => {
       if (!ativo) return;
       if (!resposta.ok) {
@@ -301,6 +306,7 @@ export default function PaginaPacientes() {
               <TableRow className="bg-muted/30">
                 <TableHead scope="col" className="w-16">Foto</TableHead>
                 <TableHead scope="col" className="min-w-52">Paciente</TableHead>
+                {ehAdmin ? <TableHead scope="col" className="min-w-40">Cliente</TableHead> : null}
                 <TableHead scope="col" className="w-40">CPF / CNS</TableHead>
                 <TableHead scope="col" className="min-w-48">Contato</TableHead>
                 <TableHead scope="col" className="min-w-44">Cidade / Unidade</TableHead>
@@ -312,7 +318,7 @@ export default function PaginaPacientes() {
             <TableBody>
               {fatia.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-14 text-center">
+                  <TableCell colSpan={ehAdmin ? 9 : 8} className="py-14 text-center">
                     <p className="text-base font-medium text-foreground">
                       {filtrando ? "Nenhum paciente encontrado." : "Nenhum paciente cadastrado."}
                     </p>
@@ -357,6 +363,11 @@ export default function PaginaPacientes() {
                           {paciente.tipoSanguineo ? ` · Tipo ${paciente.tipoSanguineo}` : ""}
                         </span>
                       </TableCell>
+                      {ehAdmin ? (
+                        <TableCell className="whitespace-normal py-3 text-foreground/90">
+                          {paciente.clienteNome ?? "—"}
+                        </TableCell>
+                      ) : null}
                       <TableCell className="whitespace-nowrap py-3 tabular-nums">
                         <span className="block font-medium text-foreground/90">{formatarCpf(paciente.cpf)}</span>
                         {paciente.cns ? (

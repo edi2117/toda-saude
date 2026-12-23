@@ -49,6 +49,7 @@ export { baixarImagemCampanha, criarCampanha, listarCampanhas } from "./campanha
 export type { Campanha } from "./campanhas";
 
 export {
+  baixarFotoUnidade,
   criarUnidade,
   listarUnidades,
   obterUnidade,

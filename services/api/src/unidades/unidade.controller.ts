@@ -10,6 +10,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
   UploadedFile,
   UseGuards,
@@ -18,18 +19,27 @@ import {
 import { FileInterceptor } from "@nestjs/platform-express";
 import type { Pool } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
+import { type AtorGestao, registrarConflitoDoGestor } from "../auth/guard.ts";
 import { POOL, PORTAS, type PortasAutenticacao } from "../auth/portas.ts";
 import { ARQUIVOS_UNIDADE, type PortasArquivo } from "./unidade.arquivos.ts";
 import { UnidadeGuard } from "./unidade.guard.ts";
 import {
   type ArquivoRecebido,
+  atualizarUnidade,
   carregarCorpoUnidade,
   carregarCorpoUnidadeCriacao,
   criarUnidade,
   listarUnidades,
+  obterFotoUnidade,
   obterUnidade,
-  atualizarUnidade,
 } from "./unidade.service.ts";
+
+type PedidoUnidade = {
+  atorGestao?: AtorGestao;
+  method?: string;
+  path?: string;
+  url?: string;
+};
 
 @Controller()
 export class UnidadeController {
@@ -53,14 +63,19 @@ export class UnidadeController {
     }),
   )
   criar(
+    @Req() pedido: PedidoUnidade,
     @Body() corpo: unknown,
     @UploadedFile() imagem?: ArquivoRecebido,
     @Headers("authorization") autorizacao?: string,
   ) {
     return this.chamar(async () => {
       const esquema = await carregarCorpoUnidadeCriacao(__dirname);
-      return criarUnidade({ autorizacao, corpo, imagem }, this.deps(), esquema);
-    });
+      return criarUnidade(
+        { autorizacao, ator: pedido.atorGestao, corpo, imagem },
+        this.deps(),
+        esquema,
+      );
+    }, pedido);
   }
 
   @Get("unidades/:id")
@@ -76,6 +91,7 @@ export class UnidadeController {
     }),
   )
   atualizar(
+    @Req() pedido: PedidoUnidade,
     @Param("id") id: string,
     @Body() corpo: unknown,
     @UploadedFile() imagem?: ArquivoRecebido,
@@ -83,41 +99,49 @@ export class UnidadeController {
   ) {
     return this.chamar(async () => {
       const esquema = await carregarCorpoUnidade(__dirname);
-      const removerFoto = corpo && typeof corpo === "object" && "removerFoto" in corpo ? String((corpo as { removerFoto?: string }).removerFoto) : undefined;
-      return atualizarUnidade({ autorizacao, id, corpo, imagem, removerFoto }, this.deps(), esquema);
-    });
+      const removerFoto =
+        corpo && typeof corpo === "object" && "removerFoto" in corpo
+          ? String((corpo as { removerFoto?: string }).removerFoto)
+          : undefined;
+      return atualizarUnidade(
+        { autorizacao, ator: pedido.atorGestao, id, corpo, imagem, removerFoto },
+        this.deps(),
+        esquema,
+      );
+    }, pedido);
   }
 
   @Get("unidades/:id/foto")
-  async foto(@Param("id") id: string, @Res() res: any) {
+  @UseGuards(UnidadeGuard)
+  async foto(
+    @Req() pedido: PedidoUnidade,
+    @Param("id") id: string,
+    @Headers("authorization") autorizacao: string | undefined,
+    @Res() res: { set: (campo: string, valor: string) => void; send: (corpo: Buffer) => void },
+  ) {
     return this.chamar(async () => {
-      const linhas = await this.pool.query<{ foto_chave: string | null }>(
-        "select foto_chave from unidade where id = $1",
-        [id],
-      );
-      const linha = linhas.rows[0];
-      if (!linha || !linha.foto_chave) {
-        throw new ErroHttp(404, "Foto não encontrada.");
-      }
-      const arquivo = await this.arquivos.obter({ chave: linha.foto_chave });
-      if (!arquivo) {
-        throw new ErroHttp(404, "Foto não encontrada.");
-      }
+      const arquivo = await obterFotoUnidade(autorizacao, id, this.deps(), pedido.atorGestao);
       res.set("Content-Type", arquivo.tipo);
+      res.set("Cache-Control", "private, no-store");
+      res.set("X-Content-Type-Options", "nosniff");
       res.send(arquivo.bytes);
-    });
+    }, pedido);
   }
 
   private deps() {
     return { pool: this.pool, portas: this.portas, arquivos: this.arquivos };
   }
 
-  private async chamar<T>(acao: () => Promise<T>): Promise<T> {
+  private async chamar<T>(acao: () => Promise<T>, pedido?: PedidoUnidade): Promise<T> {
     try {
       return await acao();
     } catch (erro) {
       if (erro instanceof ErroHttp) {
-        throw new HttpException({ mensagem: erro.message }, erro.status);
+        const mensagem =
+          erro.status === 409
+            ? registrarConflitoDoGestor(pedido?.atorGestao, erro.message, pedido)
+            : erro.message;
+        throw new HttpException({ mensagem }, erro.status);
       }
       throw erro;
     }

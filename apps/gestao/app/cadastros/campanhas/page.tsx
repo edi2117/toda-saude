@@ -5,11 +5,13 @@ import { useEffect, useState } from "react";
 import { listarCampanhas, type Campanha } from "@todasaude/api-client";
 import { Button } from "@/components/ui/button";
 import { ListaCampanhas } from "@/components/lista-campanhas";
+import { garantirUsuarioDaSessao } from "../profissionais/credencial";
 import { esquecerToken } from "../profissionais/sessao";
 import { urlDaApiPublica, useSessao } from "../profissionais/acesso";
 
 export default function PaginaCampanhas() {
   const { sessao } = useSessao();
+  const [ehAdmin, setEhAdmin] = useState(false);
   const [campanhas, setCampanhas] = useState<Campanha[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState<string | null>(null);
@@ -17,6 +19,9 @@ export default function PaginaCampanhas() {
   useEffect(() => {
     if (sessao.estado !== "token") return;
     let ativo = true;
+    void garantirUsuarioDaSessao().then((usuario) => {
+      if (ativo) setEhAdmin(usuario?.perfil === "admin");
+    });
     void listarCampanhas(urlDaApiPublica(), sessao.token).then((resposta) => {
       if (!ativo) return;
       if (!resposta.ok) {
@@ -52,7 +57,12 @@ export default function PaginaCampanhas() {
         </Button>
       </div>
       {erro ? <p className="mb-3 text-sm text-destructive" role="alert">{erro}</p> : null}
-      <ListaCampanhas campanhas={campanhas} base={urlDaApiPublica()} token={sessao.token} />
+      <ListaCampanhas
+        campanhas={campanhas}
+        base={urlDaApiPublica()}
+        token={sessao.token}
+        mostrarCliente={ehAdmin}
+      />
     </>
   );
 }

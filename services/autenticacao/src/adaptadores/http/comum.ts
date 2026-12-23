@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { HttpException } from "@nestjs/common";
-import { ContaAusente, ConflitoConta } from "../../aplicacao/contas";
+import { ContaAusente, ConflitoConta, SenhaRepetida } from "../../aplicacao/contas";
 
 export const DEPS = "todasaude.autenticacao.deps";
 export const CONFIG = "todasaude.autenticacao.config";
@@ -28,6 +28,9 @@ export function responderErro(erro: unknown): never {
   }
   if (erro instanceof ContaAusente) {
     throw new HttpException({ mensagem: erro.message }, 404);
+  }
+  if (erro instanceof SenhaRepetida) {
+    throw new HttpException({ mensagem: erro.message, codigo: "senha_repetida" }, 400);
   }
   throw erro;
 }

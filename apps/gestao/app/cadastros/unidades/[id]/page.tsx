@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { atualizarUnidade, obterUnidade } from "@todasaude/api-client";
+import { atualizarUnidade, baixarFotoUnidade, obterUnidade } from "@todasaude/api-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { mostrarAviso } from "../../../aviso";
@@ -24,6 +24,7 @@ export default function EditarUnidade() {
   const [horarioDeFuncionamento, setHorarioDeFuncionamento] = useState("");
   const [responsavel, setResponsavel] = useState("");
   const [fotoChave, setFotoChave] = useState<string | null>(null);
+  const [fotoUrl, setFotoUrl] = useState<string | null>(null);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [removerFoto, setRemoverFoto] = useState(false);
   const [gravando, setGravando] = useState(false);
@@ -66,6 +67,30 @@ export default function EditarUnidade() {
       ativo = false;
     };
   }, [sessao, id]);
+
+  useEffect(() => {
+    if (sessao.estado !== "token" || !fotoChave || arquivo) {
+      setFotoUrl((anterior) => {
+        if (anterior) URL.revokeObjectURL(anterior);
+        return null;
+      });
+      return;
+    }
+    let ativo = true;
+    let criada: string | null = null;
+    void baixarFotoUnidade(urlDaApiPublica(), sessao.token, id).then((resposta) => {
+      if (!ativo || !resposta.ok) return;
+      criada = URL.createObjectURL(resposta.corpo);
+      setFotoUrl((anterior) => {
+        if (anterior) URL.revokeObjectURL(anterior);
+        return criada;
+      });
+    });
+    return () => {
+      ativo = false;
+      if (criada) URL.revokeObjectURL(criada);
+    };
+  }, [sessao, id, fotoChave, arquivo]);
 
   async function salvar() {
     if (sessao.estado !== "token") return;
@@ -112,10 +137,7 @@ export default function EditarUnidade() {
   if (sessao.estado === "falha") return <p className="text-destructive" role="alert">Sessão inválida.</p>;
   if (!pronta) return <p className="text-muted-foreground">Consultando a API…</p>;
 
-  const fotoAtualUrl = fotoChave
-    ? `${urlDaApiPublica()}/unidades/${id}/foto?v=${encodeURIComponent(fotoChave)}`
-    : null;
-  const imagemExibida = previaNovoArquivo ?? fotoAtualUrl;
+  const imagemExibida = previaNovoArquivo ?? fotoUrl;
 
   return (
     <div className="min-h-0 flex-1 overflow-auto pb-6">

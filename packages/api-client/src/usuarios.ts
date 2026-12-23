@@ -9,6 +9,8 @@ export type UsuarioLista = {
   motivoInativacao: string | null;
   inativadoEm: string | null;
   inativadoPor: string | null;
+  clienteId: string | null;
+  clienteNome: string | null;
 };
 
 export type RespostaCriarUsuario = {

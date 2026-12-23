@@ -68,3 +68,26 @@ export function atualizarUnidade(base: string, token: string, id: string, formul
     corpo: formulario,
   });
 }
+
+export async function baixarFotoUnidade(
+  base: string,
+  token: string,
+  id: string,
+): Promise<Resposta<Blob>> {
+  let resposta: Response;
+  try {
+    resposta = await fetch(urlDaApi(base, `/unidades/${encodeURIComponent(id)}/foto`), {
+      headers: { authorization: `Bearer ${token}` },
+    });
+  } catch {
+    return { ok: false, status: 0, mensagem: "Não foi possível carregar a foto." };
+  }
+  if (!resposta.ok) {
+    return {
+      ok: false,
+      status: resposta.status,
+      mensagem: resposta.status === 404 ? "Foto não encontrada." : "Não foi possível carregar a foto.",
+    };
+  }
+  return { ok: true, status: resposta.status, corpo: await resposta.blob() };
+}

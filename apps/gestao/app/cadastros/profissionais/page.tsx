@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardFooter } from "@/components/ui/card";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { garantirUsuarioDaSessao } from "./credencial";
 import { esquecerToken } from "./sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "./acesso";
 import { rotuloSituacao } from "./formulario";
@@ -78,6 +79,7 @@ function Avatar({ id, nome, temFoto, token }: { id: string; nome: string; temFot
 
 export default function PaginaProfissionais() {
   const { sessao } = useSessao();
+  const [ehAdmin, setEhAdmin] = useState(false);
   const [fichas, setFichas] = useState<ResumoProfissional[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
@@ -91,6 +93,9 @@ export default function PaginaProfissionais() {
   useEffect(() => {
     if (sessao.estado !== "token") return;
     let ativo = true;
+    void garantirUsuarioDaSessao().then((usuario) => {
+      if (ativo) setEhAdmin(usuario?.perfil === "admin");
+    });
     void listarProfissionais(urlDaApiPublica(), sessao.token).then((resposta) => {
       if (!ativo) return;
       if (!resposta.ok) {
@@ -193,12 +198,13 @@ export default function PaginaProfissionais() {
                 {COLUNAS.map((coluna) => (
                   <TableHead key={coluna} scope="col">{coluna}</TableHead>
                 ))}
+                {ehAdmin ? <TableHead scope="col">Cliente</TableHead> : null}
               </TableRow>
             </TableHeader>
             <TableBody>
               {fatia.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={COLUNAS.length} className="py-8 text-muted-foreground">
+                  <TableCell colSpan={ehAdmin ? COLUNAS.length + 1 : COLUNAS.length} className="py-8 text-muted-foreground">
                     {aplicada ? "Nenhum profissional encontrado." : "Nenhum profissional cadastrado."}
                   </TableCell>
                 </TableRow>
@@ -224,6 +230,7 @@ export default function PaginaProfissionais() {
                     <TableCell>
                       <Badge variant={varianteSituacao(ficha.situacao)}>{rotuloSituacao(ficha.situacao)}</Badge>
                     </TableCell>
+                    {ehAdmin ? <TableCell>{ficha.clienteNome ?? "—"}</TableCell> : null}
                   </TableRow>
                 ))
               )}

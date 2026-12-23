@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -79,7 +80,17 @@ function portas(): PortasAutenticacao {
     async verificarToken(token) {
       return tokens.get(token) ?? null;
     },
-    async lerUsuario() {
+    async lerUsuario(sub) {
+      for (const item of tokens.values()) {
+        if (item.sub === sub) {
+          return {
+            email: item.email,
+            nome: item.name,
+            papeis: item.papeis ?? [],
+            senhaTemporaria: false,
+          };
+        }
+      }
       throw new Error("admin indisponível");
     },
     async criarUsuario() {
@@ -133,6 +144,11 @@ async function preparar() {
   const pool = criarPool(urlDoTeste());
   await migrar(pool);
   await limpar(pool);
+  await pool.query(
+    `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+     values ($1, $2, $3, 'Gestor', 'administrador', 'ativo', 'admin', null)`,
+    [randomUUID(), `${PREFIXO}-gestor`, `${PREFIXO}@todasaude.local`],
+  );
   const esquema = await carregarCorpoProfissionalCriacao(
     fileURLToPath(new URL("../src/profissionais/", import.meta.url)),
   );
@@ -303,7 +319,7 @@ test("quem não é gestao e quem não existe não gravam nada", async () => {
       "Profissional não encontrado.",
     );
     assert.equal(objetos.size, 0);
-    assert.equal(apagados.length, 1);
+    assert.equal(apagados.length, 0);
   } finally {
     await limpar(pool);
     await pool.end();

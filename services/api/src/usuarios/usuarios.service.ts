@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Pool, PoolClient } from "pg";
@@ -10,7 +10,7 @@ import {
 } from "../clientes/clientes.service.ts";
 import { perfilParaPapel, derivarPapelProfissional } from "../auth/perfil-mapper.ts";
 import type { PortasAutenticacao } from "../auth/portas.ts";
-import type { Dependencias } from "../auth/guard.ts";
+import { type AtorGestao, type Dependencias, escopoDoCliente } from "../auth/guard.ts";
 
 export type DependenciasUsuarios = Dependencias & { autenticacao: PortasAutenticacao };
 
@@ -68,6 +68,8 @@ export type UsuarioLista = {
   motivoInativacao: string | null;
   inativadoEm: string | null;
   inativadoPor: string | null;
+  clienteId: string | null;
+  clienteNome: string | null;
 };
 
 export type RespostaCriarUsuario = {
@@ -84,7 +86,7 @@ export type RespostaCriarUsuario = {
 function senhaTemporaria(): string {
   let senha = "";
   for (let i = 0; i < 16; i += 1) {
-    senha += ALFABETO[Math.floor(Math.random() * ALFABETO.length)];
+    senha += ALFABETO[randomInt(ALFABETO.length)];
   }
   return senha;
 }
@@ -155,11 +157,11 @@ function dataCalendario(iso: string): boolean {
 }
 
 export async function criarUsuario(
-  pedido: { autorizacao?: string; corpo: unknown },
+  pedido: { autorizacao?: string; ator?: AtorGestao; corpo: unknown },
   deps: DependenciasUsuarios,
   esquema: any,
 ) {
-  const ator = await exigirAdminOuGestor(pedido.autorizacao, deps);
+  const ator = pedido.ator ?? (await exigirAdminOuGestor(pedido.autorizacao, deps));
   const lido = esquema.safeParse(pedido.corpo);
   if (!lido.success) {
     throw new ErroHttp(400, lido.error.issues[0]?.message ?? "Corpo inválido.");
@@ -173,11 +175,7 @@ export async function criarUsuario(
   if (corpo.perfil === "admin") {
     recusarClienteDoAdministrador(corpo.clienteId);
   } else {
-    clienteId = await resolverClienteDoCadastro(
-      deps.pool,
-      { perfil: ator.perfil === "gestor" ? "gestor" : "admin", clienteId: ator.clienteId },
-      corpo.clienteId,
-    );
+    clienteId = await resolverClienteDoCadastro(deps.pool, ator, corpo.clienteId);
   }
 
   const repetido = await deps.pool.query<{ tipo: string }>(
@@ -244,7 +242,12 @@ export async function criarUsuario(
     });
     contaId = criado.id;
   } catch (erro) {
-    if (erro instanceof ErroHttp) throw erro;
+    if (erro instanceof ErroHttp) {
+      if (erro.status === 409) {
+        console.error("Conta externa sem usuário local. /gestao/usuarios");
+      }
+      throw erro;
+    }
     throw new ErroHttp(502, "Não foi possível criar o login.");
   }
 
@@ -373,6 +376,11 @@ export async function criarUsuario(
     if (cliente) cliente.release();
   }
 
+  const clienteNome = clienteId
+    ? ((await deps.pool.query<{ nome: string }>("select nome from cliente where id = $1", [clienteId]))
+        .rows[0]?.nome ?? null)
+    : null;
+
   return {
     usuario: {
       id: usuarioId,
@@ -383,6 +391,8 @@ export async function criarUsuario(
       motivoInativacao: null,
       inativadoEm: null,
       inativadoPor: null,
+      clienteId,
+      clienteNome,
     },
     ficha: fichaId
       ? {
@@ -412,15 +422,29 @@ function tipoLegadoDoPerfil(perfil: Perfil): "cidadao" | "profissional" | "admin
 export async function listarUsuarios(
   autorizacao: string | undefined,
   deps: DependenciasUsuarios,
+  atorRecebido?: AtorGestao,
 ): Promise<UsuarioLista[]> {
-  await exigirAdminOuGestor(autorizacao, deps);
+  const ator = atorRecebido ?? (await exigirAdminOuGestor(autorizacao, deps));
+  const valores: unknown[] = [];
+  const filtros: string[] = [];
+  const escopo = escopoDoCliente(ator, "u", valores);
+  if (escopo) {
+    filtros.push(escopo);
+    filtros.push("u.perfil <> 'admin'");
+  }
+  const where = filtros.length > 0 ? `where ${filtros.join(" and ")}` : "";
   const rows = await deps.pool.query<UsuarioLista>(
-    `select id, nome, email, perfil, situacao,
-            motivo_inativacao as "motivoInativacao",
-            inativado_em as "inativadoEm",
-            inativado_por as "inativadoPor"
-     from usuario
-     order by nome`,
+    `select u.id, u.nome, u.email, u.perfil, u.situacao,
+            u.motivo_inativacao as "motivoInativacao",
+            u.inativado_em as "inativadoEm",
+            u.inativado_por as "inativadoPor",
+            u.cliente_id as "clienteId",
+            c.nome as "clienteNome"
+     from usuario u
+     left join cliente c on c.id = u.cliente_id
+     ${where}
+     order by u.nome`,
+    valores,
   );
   return rows.rows;
 }
@@ -429,11 +453,16 @@ export async function inativarUsuario(
   id: string,
   motivo: string,
   deps: DependenciasUsuarios,
+  autorizacao?: string,
+  atorRecebido?: AtorGestao,
 ): Promise<void> {
-  const ator = await exigirAdminOuGestor(undefined, deps);
+  const ator = atorRecebido ?? (await exigirAdminOuGestor(autorizacao, deps));
+  const valoresAlvo: unknown[] = [id];
+  const escopoAlvo = escopoDoCliente(ator, "u", valoresAlvo);
+  const whereAlvo = escopoAlvo ? `u.id = $1 and ${escopoAlvo}` : "u.id = $1";
   const alvo = await deps.pool.query<{ id: string; perfil: Perfil; situacao: string }>(
-    "select id, perfil, situacao from usuario where id = $1",
-    [id],
+    `select u.id, u.perfil, u.situacao from usuario u where ${whereAlvo}`,
+    valoresAlvo,
   );
   if (alvo.rows.length === 0) {
     throw new ErroHttp(404, "Usuário não encontrado.");
@@ -461,15 +490,21 @@ export async function inativarUsuario(
     cliente = await deps.pool.connect();
     await cliente.query("begin");
 
-    await cliente.query(
+    const valoresUpd: unknown[] = [motivoTrim, ator.usuarioId, id];
+    const escopoUpd = escopoDoCliente(ator, "usuario", valoresUpd);
+    const whereUpd = escopoUpd ? `id = $3 and ${escopoUpd}` : "id = $3";
+    const upd = await cliente.query(
       `update usuario
        set situacao = 'bloqueado',
            motivo_inativacao = $1,
            inativado_em = now(),
            inativado_por = $2
-       where id = $3`,
-      [motivoTrim, ator.usuarioId, id],
+       where ${whereUpd}`,
+      valoresUpd,
     );
+    if (upd.rowCount !== 1) {
+      throw new ErroHttp(404, "Usuário não encontrado.");
+    }
 
     await cliente.query(
       `insert into auditoria (id, quando, autor_id, ficha, ficha_id, acao, campo, valor_anterior, valor_novo)
