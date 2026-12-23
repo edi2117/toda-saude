@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 2
 Toca: `apps/gestao/app/cadastros/profissionais/sessao.ts`, `apps/gestao/app/cadastros/profissionais/credencial.ts`, `apps/gestao/app/(publico)/textos.ts`, `apps/gestao/app/(publico)/entrar/formulario.tsx`, `apps/gestao/app/(publico)/entrar/esqueci/formulario.tsx`, `apps/gestao/app/(publico)/entrar/esqueci/page.tsx`, `apps/gestao/app/(publico)/entrar/primeira-senha/`, `apps/gestao/test/site-publico.test.ts`
@@ -44,9 +44,9 @@ Fora: menu lateral (`shell-administracao.tsx`), telas de cadastro/listas em `app
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification commands green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification commands green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 

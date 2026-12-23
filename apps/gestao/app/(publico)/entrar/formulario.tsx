@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { autenticar, urlEsqueciSenha } from "../../cadastros/profissionais/credencial";
+import { autenticar } from "../../cadastros/profissionais/credencial";
 import { entrar } from "../textos";
 
 export function Formulario() {
@@ -14,10 +14,14 @@ export function Formulario() {
     evento.preventDefault();
     setErro(false);
     setEnviando(true);
-    const ok = await autenticar(login, senha);
+    const resultado = await autenticar(login, senha);
     setEnviando(false);
-    if (!ok) {
+    if (resultado === "erro") {
       setErro(true);
+      return;
+    }
+    if (resultado === "primeira-senha") {
+      window.location.assign("/entrar/primeira-senha");
       return;
     }
     window.location.assign(entrar.destino);
@@ -49,9 +53,7 @@ export function Formulario() {
             value={senha}
             onChange={(evento) => setSenha(evento.target.value)}
           />
-          <p className="hint">
-            <a href={urlEsqueciSenha()}>{entrar.esqueci}</a>
-          </p>
+          <p className="hint">{entrar.esqueci}</p>
           <button className="btn primary submit" type="submit" disabled={enviando}>
             {entrar.botao}
           </button>

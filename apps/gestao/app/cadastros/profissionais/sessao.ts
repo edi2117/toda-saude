@@ -6,12 +6,19 @@ export type Sessao =
   | { estado: "redirecionando" }
   | { estado: "falha" };
 
+export type PerfilSessao = "admin" | "gestor" | "profissional" | "paciente" | "";
+
+const PERFIS_VALIDOS = new Set<string>(["admin", "gestor", "profissional", "paciente", ""]);
+
 export type UsuarioSessao = {
   nome: string;
   email: string;
   papel: string;
   tipo: string;
   situacao: string;
+  perfil?: PerfilSessao;
+  clienteId?: string | null;
+  clienteNome?: string | null;
 };
 
 export function lerToken(): string | null {
@@ -32,12 +39,19 @@ export function lerUsuario(): UsuarioSessao | null {
   try {
     const json = JSON.parse(cru) as Partial<UsuarioSessao>;
     if (typeof json.nome !== "string" || typeof json.email !== "string") return null;
+    const perfil =
+      typeof json.perfil === "string" && PERFIS_VALIDOS.has(json.perfil)
+        ? (json.perfil as PerfilSessao)
+        : "";
     return {
       nome: json.nome,
       email: json.email,
       papel: typeof json.papel === "string" ? json.papel : "",
       tipo: typeof json.tipo === "string" ? json.tipo : "",
       situacao: typeof json.situacao === "string" ? json.situacao : "",
+      perfil,
+      clienteId: typeof json.clienteId === "string" ? json.clienteId : null,
+      clienteNome: typeof json.clienteNome === "string" ? json.clienteNome : null,
     };
   } catch {
     return null;

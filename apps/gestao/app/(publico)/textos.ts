@@ -96,7 +96,7 @@ export const entrar = {
   senha: "Senha",
   botao: "Entrar",
   erro: "Login ou senha não conferem.",
-  esqueci: "Esqueci a senha",
+  esqueci: "Esqueceu a senha? Peça a redefinição a quem opera o sistema.",
   destino: "/administracao",
   hint: "Ainda não tem acesso?",
   link: "Cadastre o seu grupo",

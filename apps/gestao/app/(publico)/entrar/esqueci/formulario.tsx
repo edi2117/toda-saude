@@ -21,9 +21,12 @@ export function Formulario() {
     <section>
       <div className="panel">
         <form onSubmit={aoEnviar}>
-          <p className="kicker">Acesso da Gestão</p>
+          <p className="kicker">Redefinição de senha</p>
           <h1>Esqueci a senha</h1>
-          <p className="lead">Neste ambiente a nova senha vale na hora. Informe o login e a senha nova.</p>
+          <p className="lead">
+            Esta troca vale para o login de profissional ou de paciente. Admin e gestor pedem a
+            redefinição a quem opera o sistema.
+          </p>
           {mensagem ? <p className={mensagem.startsWith("Senha") ? "hint" : "erro"}>{mensagem}</p> : null}
           <label htmlFor="login">Login</label>
           <input
