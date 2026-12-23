@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { execFileSync } from "node:child_process";
+import { readFileSync, rmSync } from "node:fs";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   clienteEscolhidoInicial,
   corpoComCliente,
@@ -121,16 +124,17 @@ test("a tela da senha temporária do profissional mostra /entrar/esqueci e mant�
 
 test("o menu do gestor aponta para o próprio cliente sem Novo", () => {
   assert.ok(menu.includes("garantirUsuarioDaSessao"));
-  assert.ok(menu.includes('usuario?.perfil === "gestor"'));
+  assert.ok(menu.includes('const ehAdmin = usuario?.perfil === "admin"'));
   assert.ok(menu.includes("/cadastros/clientes/${usuario.clienteId}"));
-  const ramoGestor = menu.slice(menu.indexOf('if (grupo.id === "cli" && ehGestor)'), menu.indexOf("const expandido = aberto === grupo.id;"));
+  const ramoGestor = menu.slice(menu.indexOf('if (grupo.id === "cli" && !ehAdmin)'), menu.indexOf("const expandido = aberto === grupo.id;"));
   assert.ok(ramoGestor.includes("href={hrefClienteGestor}"));
   assert.equal(ramoGestor.includes("Novo"), false);
 });
 
 test("a ficha do cliente é só-leitura para gestor, sem salvar nem troca de foto", () => {
   assert.ok(clientesFicha.includes("garantirUsuarioDaSessao"));
-  assert.ok(clientesFicha.includes('const somenteLeitura = usuario?.perfil === "gestor"'));
+  assert.ok(clientesFicha.includes("Promise.all(["));
+  assert.ok(clientesFicha.includes('const somenteLeitura = usuario?.perfil !== "admin"'));
   const inicioLeitura = clientesFicha.indexOf("if (somenteLeitura)");
   const inicioForm = clientesFicha.indexOf("<form");
   assert.notEqual(inicioLeitura, -1);
@@ -194,4 +198,291 @@ test("login aceita gestao_unidade, chama /eu antes de validar, trata UPDATE_PASS
   assert.equal(entrarForm.includes("/entrar/esqueci"), false);
   assert.equal(entrarForm.includes("urlEsqueciSenha"), false);
   assert.ok(textosPublico.includes("Esqueceu a senha? Peça a redefinição a quem opera o sistema."));
+});
+
+const raizGestao = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+let dirCredencial = "";
+let modCredencial: {
+  autenticar: (login: string, senha: string) => Promise<string>;
+  garantirUsuarioDaSessao: () => Promise<{
+    nome: string;
+    email: string;
+    papel: string;
+    perfil?: string;
+    clienteId?: string | null;
+    clienteNome?: string | null;
+  } | null>;
+  trocarPrimeiraSenha: (senhaNova: string) => Promise<{ ok: boolean; mensagem?: string }>;
+};
+let modSessao: {
+  lerToken: () => string | null;
+  lerUsuario: () => {
+    nome: string;
+    email: string;
+    papel: string;
+    perfil?: string;
+    clienteId?: string | null;
+    clienteNome?: string | null;
+  } | null;
+  esquecerToken: () => void;
+};
+
+function criarStorageMemoria() {
+  const mapa = new Map<string, string>();
+  return {
+    getItem(chave: string) {
+      return mapa.get(chave) ?? null;
+    },
+    setItem(chave: string, valor: string) {
+      mapa.set(chave, valor);
+    },
+    removeItem(chave: string) {
+      mapa.delete(chave);
+    },
+    clear() {
+      mapa.clear();
+    },
+  };
+}
+
+function respostaJson(status: number, corpo: unknown) {
+  return new Response(JSON.stringify(corpo), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+before(async () => {
+  dirCredencial = path.join(raizGestao, `.clientes-test-${process.pid}`);
+  rmSync(dirCredencial, { recursive: true, force: true });
+  const tsc = path.join(raizGestao, "node_modules/typescript/bin/tsc");
+  execFileSync(
+    process.execPath,
+    [
+      tsc,
+      "--module",
+      "commonjs",
+      "--target",
+      "es2022",
+      "--moduleResolution",
+      "node",
+      "--esModuleInterop",
+      "--skipLibCheck",
+      "--outDir",
+      dirCredencial,
+      path.join(raizGestao, "app/cadastros/profissionais/sessao.ts"),
+      path.join(raizGestao, "app/cadastros/profissionais/credencial.ts"),
+    ],
+    { cwd: raizGestao, stdio: "pipe" },
+  );
+  const c = await import(pathToFileURL(path.join(dirCredencial, "credencial.js")).href);
+  const s = await import(pathToFileURL(path.join(dirCredencial, "sessao.js")).href);
+  modCredencial = c.default ?? c;
+  modSessao = s.default ?? s;
+});
+
+after(() => {
+  if (dirCredencial) rmSync(dirCredencial, { recursive: true, force: true });
+});
+
+test("autenticar aceita gestao_unidade, chama /eu antes de validar, trata UPDATE_PASSWORD e primeiro login admin", async () => {
+  const fetchOriginal = globalThis.fetch;
+  const storageOriginal = (globalThis as unknown as { sessionStorage?: unknown }).sessionStorage;
+  const storage = criarStorageMemoria();
+  (globalThis as unknown as { sessionStorage: unknown }).sessionStorage = storage;
+
+  try {
+    // 1) gestao_unidade sem UPDATE_PASSWORD: /eu antes de /v1/auth/validar
+    const chamadas: string[] = [];
+    globalThis.fetch = (async (input: string | URL) => {
+      const u = String(input);
+      chamadas.push(u);
+      if (u.endsWith("/v1/sessoes")) {
+        return respostaJson(200, {
+          token: "tok-gestor",
+          papel: "gestao_unidade",
+          nome: "Gestor B",
+          email: "gestor.b@teste.local",
+        });
+      }
+      if (u.endsWith("/eu")) {
+        return respostaJson(200, {
+          email: "gestor.b@teste.local",
+          papel: "gestao_unidade",
+          tipo: "gestor",
+          situacao: "ativo",
+        });
+      }
+      if (u.endsWith("/v1/auth/validar")) {
+        return respostaJson(200, {
+          perfil: "gestor",
+          situacao: "ativo",
+          acoesRequeridas: [],
+          clienteId: "cli-b",
+          clienteNome: "Cliente Beta",
+        });
+      }
+      return respostaJson(404, {});
+    }) as typeof fetch;
+
+    const r1 = await modCredencial.autenticar("gestor.b@teste.local", "SenhaForte123!");
+    assert.equal(r1, "ok");
+    assert.equal(chamadas.length, 3);
+    assert.ok(chamadas[1]!.endsWith("/eu"));
+    assert.ok(chamadas[2]!.endsWith("/v1/auth/validar"));
+    assert.equal(modSessao.lerToken(), "tok-gestor");
+    assert.deepEqual(modSessao.lerUsuario(), {
+      nome: "Gestor B",
+      email: "gestor.b@teste.local",
+      papel: "gestao_unidade",
+      tipo: "gestor",
+      situacao: "ativo",
+      perfil: "gestor",
+      clienteId: "cli-b",
+      clienteNome: "Cliente Beta",
+    });
+
+    // 2) UPDATE_PASSWORD mantém token e devolve "primeira-senha"
+    storage.clear();
+    globalThis.fetch = (async (input: string | URL) => {
+      const u = String(input);
+      if (u.endsWith("/v1/sessoes")) {
+        return respostaJson(200, {
+          token: "tok-temp",
+          papel: "gestao_unidade",
+          nome: "Gestor Novo",
+          email: "novo@teste.local",
+        });
+      }
+      if (u.endsWith("/eu")) {
+        return respostaJson(200, {
+          email: "novo@teste.local",
+          papel: "gestao_unidade",
+          tipo: "gestor",
+          situacao: "ativo",
+        });
+      }
+      return respostaJson(200, {
+        perfil: "gestor",
+        situacao: "ativo",
+        acoesRequeridas: ["UPDATE_PASSWORD"],
+        clienteId: "cli-b",
+        clienteNome: "Cliente Beta",
+      });
+    }) as typeof fetch;
+
+    const r2 = await modCredencial.autenticar("novo@teste.local", "Temp123456789012");
+    assert.equal(r2, "primeira-senha");
+    assert.equal(modSessao.lerToken(), "tok-temp");
+
+    // 3) Primeiro login de admin sem linha local prévia: /eu cria admin e só depois validar passa
+    storage.clear();
+    let adminCriadoPeloEu = false;
+    globalThis.fetch = (async (input: string | URL) => {
+      const u = String(input);
+      if (u.endsWith("/v1/sessoes")) {
+        return respostaJson(200, {
+          token: "tok-admin",
+          papel: "gestao",
+          nome: "Admin",
+          email: "admin@teste.local",
+        });
+      }
+      if (u.endsWith("/eu")) {
+        adminCriadoPeloEu = true;
+        return respostaJson(200, {
+          email: "admin@teste.local",
+          papel: "gestao",
+          tipo: "administrador",
+          situacao: "ativo",
+        });
+      }
+      if (!adminCriadoPeloEu) return respostaJson(401, { mensagem: "Sessão inválida." });
+      return respostaJson(200, {
+        perfil: "admin",
+        situacao: "ativo",
+        acoesRequeridas: [],
+        clienteId: null,
+        clienteNome: null,
+      });
+    }) as typeof fetch;
+
+    const r3 = await modCredencial.autenticar("admin@teste.local", "AdminForte123!");
+    assert.equal(r3, "ok");
+    assert.equal(modSessao.lerUsuario()?.perfil, "admin");
+    assert.equal(modSessao.lerUsuario()?.clienteId, null);
+
+    // 4) Perfil não-gestão ou situacao convite_pendente falha e apaga token
+    for (const payloadValidar of [
+      { perfil: "profissional", situacao: "ativo", acoesRequeridas: [], clienteId: null, clienteNome: null },
+      { perfil: "gestor", situacao: "convite_pendente", acoesRequeridas: ["UPDATE_PASSWORD"], clienteId: "cli-b", clienteNome: "B" },
+    ]) {
+      storage.clear();
+      globalThis.fetch = (async (input: string | URL) => {
+        const u = String(input);
+        if (u.endsWith("/v1/sessoes")) {
+          return respostaJson(200, {
+            token: "tok-invalido",
+            papel: "gestao_unidade",
+            nome: "Teste",
+            email: "x@teste.local",
+          });
+        }
+        if (u.endsWith("/eu")) {
+          return respostaJson(200, {
+            email: "x@teste.local",
+            papel: "gestao_unidade",
+            tipo: "gestor",
+            situacao: payloadValidar.situacao,
+          });
+        }
+        return respostaJson(200, payloadValidar);
+      }) as typeof fetch;
+      const rInvalido = await modCredencial.autenticar("x@teste.local", "Senha12345!");
+      assert.equal(rInvalido, "erro");
+      assert.equal(modSessao.lerToken(), null);
+    }
+
+    // 5) garantirUsuarioDaSessao recarrega /eu + validar quando sessão antiga não tem perfil
+    storage.clear();
+    storage.setItem("todasaude.gestao.token", "tok-antigo");
+    storage.setItem(
+      "todasaude.gestao.usuario",
+      JSON.stringify({ nome: "Antigo", email: "antigo@teste.local", papel: "gestao", tipo: "administrador", situacao: "ativo" }),
+    );
+    globalThis.fetch = (async (input: string | URL) => {
+      const u = String(input);
+      if (u.endsWith("/eu")) {
+        return respostaJson(200, { email: "antigo@teste.local", papel: "gestao", tipo: "administrador", situacao: "ativo" });
+      }
+      return respostaJson(200, { perfil: "admin", situacao: "ativo", acoesRequeridas: [], clienteId: null, clienteNome: null });
+    }) as typeof fetch;
+    const hidratado = await modCredencial.garantirUsuarioDaSessao();
+    assert.equal(hidratado?.perfil, "admin");
+    assert.equal(modSessao.lerUsuario()?.perfil, "admin");
+
+    // 6) trocarPrimeiraSenha propaga 400 senha_repetida, frase de 502 e 200 ok
+    globalThis.fetch = (async () =>
+      respostaJson(400, { mensagem: "A senha nova precisa ser diferente da temporária." })) as typeof fetch;
+    assert.deepEqual(await modCredencial.trocarPrimeiraSenha("Temp1234!"), {
+      ok: false,
+      mensagem: "A senha nova precisa ser diferente da temporária.",
+    });
+
+    globalThis.fetch = (async () => respostaJson(502, { mensagem: "erro interno" })) as typeof fetch;
+    assert.deepEqual(await modCredencial.trocarPrimeiraSenha("Nova1234!"), {
+      ok: false,
+      mensagem: "Não foi possível atualizar a senha. Tente entrar com a senha nova.",
+    });
+
+    globalThis.fetch = (async () => respostaJson(200, { ok: true })) as typeof fetch;
+    assert.deepEqual(await modCredencial.trocarPrimeiraSenha("Nova1234!"), { ok: true });
+  } finally {
+    globalThis.fetch = fetchOriginal;
+    if (storageOriginal === undefined) {
+      delete (globalThis as unknown as { sessionStorage?: unknown }).sessionStorage;
+    } else {
+      (globalThis as unknown as { sessionStorage: unknown }).sessionStorage = storageOriginal;
+    }
+  }
 });
