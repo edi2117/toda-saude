@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { BadRequestException, PayloadTooLargeException } from "@nestjs/common";
 import { ErroHttp } from "../auth/erro.ts";
-import { type Dependencias, exigirGestao } from "../auth/guard.ts";
+import {
+  type AtorGestao,
+  type Dependencias,
+  escopoDoCliente,
+  exigirGestaoLocal,
+} from "../auth/guard.ts";
 import type { PortasArquivo } from "./arquivos.ts";
 import { gravarAuditoria, obterProfissional, type Ficha } from "./profissionais.service.ts";
 
@@ -43,12 +48,22 @@ function descartar(erro: unknown): string {
 }
 
 export async function guardarFotoProfissional(
-  pedido: { autorizacao?: string; id: string; arquivo?: ArquivoRecebido },
+  pedido: { autorizacao?: string; ator?: AtorGestao; id: string; arquivo?: ArquivoRecebido },
   deps: Dependencias,
   arquivos: PortasArquivo,
 ): Promise<Ficha> {
-  const ator = await exigirGestao(pedido.autorizacao, deps);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps));
   if (!UUID.test(pedido.id)) throw new ErroHttp(404, "Profissional não encontrado.");
+
+  const valoresCheck: unknown[] = [pedido.id];
+  const escopoCheck = escopoDoCliente(ator, "profissional", valoresCheck);
+  const whereCheck = escopoCheck ? `id = $1 and ${escopoCheck}` : "id = $1";
+  const existe = await deps.pool.query(
+    `select id from profissional where ${whereCheck}`,
+    valoresCheck,
+  );
+  if (!existe.rows[0]) throw new ErroHttp(404, "Profissional não encontrado.");
+
   const bytes = pedido.arquivo?.buffer;
   if (!bytes || bytes.length < 1 || bytes.length > LIMITE_FOTO) {
     throw new ErroHttp(400, "Foto inválida.");
@@ -76,9 +91,12 @@ export async function guardarFotoProfissional(
   let anterior: string | null = null;
   try {
     await cliente.query("begin");
+    const valoresSel: unknown[] = [pedido.id];
+    const escopoSel = escopoDoCliente(ator, "profissional", valoresSel);
+    const whereSel = escopoSel ? `id = $1 and ${escopoSel}` : "id = $1";
     const atual = await cliente.query<{ foto_chave: string | null }>(
-      "select foto_chave from profissional where id = $1 for update",
-      [pedido.id],
+      `select foto_chave from profissional where ${whereSel} for update`,
+      valoresSel,
     );
     if (!atual.rows[0]) {
       await cliente.query("rollback");
@@ -86,7 +104,18 @@ export async function guardarFotoProfissional(
       throw new ErroHttp(404, "Profissional não encontrado.");
     }
     anterior = atual.rows[0].foto_chave;
-    await cliente.query("update profissional set foto_chave = $1 where id = $2", [chave, pedido.id]);
+    const valoresUpd: unknown[] = [chave, pedido.id];
+    const escopoUpd = escopoDoCliente(ator, "profissional", valoresUpd);
+    const whereUpd = escopoUpd ? `id = $2 and ${escopoUpd}` : "id = $2";
+    const upd = await cliente.query(
+      `update profissional set foto_chave = $1 where ${whereUpd}`,
+      valoresUpd,
+    );
+    if (upd.rowCount !== 1) {
+      await cliente.query("rollback");
+      await apagarNova();
+      throw new ErroHttp(404, "Profissional não encontrado.");
+    }
     await cliente.query("commit");
   } catch (erro) {
     if (erro instanceof ErroHttp) throw erro;
@@ -111,21 +140,25 @@ export async function guardarFotoProfissional(
       console.error(`foto do profissional: apagar anterior falhou (${anterior}): ${descartar(erro)}`);
     }
   }
-  return obterProfissional(pedido.autorizacao, pedido.id, deps);
+  return obterProfissional(pedido.autorizacao, pedido.id, deps, ator);
 }
 
 export async function lerFotoProfissional(
-  pedido: { autorizacao?: string; id: string },
+  pedido: { autorizacao?: string; ator?: AtorGestao; id: string },
   deps: Dependencias,
   arquivos: PortasArquivo,
 ): Promise<{ bytes: Buffer; tipo: string }> {
-  await exigirGestao(pedido.autorizacao, deps);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps));
   if (!UUID.test(pedido.id)) throw new ErroHttp(404, "Profissional não encontrado.");
+  const valores: unknown[] = [pedido.id];
+  const escopo = escopoDoCliente(ator, "profissional", valores);
+  const where = escopo ? `id = $1 and ${escopo}` : "id = $1";
   const linhas = await deps.pool.query<{ foto_chave: string | null }>(
-    "select foto_chave from profissional where id = $1",
-    [pedido.id],
+    `select foto_chave from profissional where ${where}`,
+    valores,
   );
-  const chave = linhas.rows[0]?.foto_chave;
+  if (!linhas.rows[0]) throw new ErroHttp(404, "Profissional não encontrado.");
+  const chave = linhas.rows[0].foto_chave;
   if (!chave) throw new ErroHttp(404, "Foto não encontrada.");
   let arquivo: { bytes: Buffer; tipo: string } | null;
   try {
@@ -139,20 +172,23 @@ export async function lerFotoProfissional(
 }
 
 export async function removerFotoProfissional(
-  pedido: { autorizacao?: string; id: string },
+  pedido: { autorizacao?: string; ator?: AtorGestao; id: string },
   deps: Dependencias,
   arquivos: PortasArquivo,
 ): Promise<Ficha> {
-  const ator = await exigirGestao(pedido.autorizacao, deps);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps));
   if (!UUID.test(pedido.id)) throw new ErroHttp(404, "Profissional não encontrado.");
 
   const cliente = await deps.pool.connect();
   let anterior: string | null = null;
   try {
     await cliente.query("begin");
+    const valoresSel: unknown[] = [pedido.id];
+    const escopoSel = escopoDoCliente(ator, "profissional", valoresSel);
+    const whereSel = escopoSel ? `id = $1 and ${escopoSel}` : "id = $1";
     const atual = await cliente.query<{ foto_chave: string | null }>(
-      "select foto_chave from profissional where id = $1 for update",
-      [pedido.id],
+      `select foto_chave from profissional where ${whereSel} for update`,
+      valoresSel,
     );
     if (!atual.rows[0]) {
       await cliente.query("rollback");
@@ -160,7 +196,17 @@ export async function removerFotoProfissional(
     }
     anterior = atual.rows[0].foto_chave;
     if (anterior) {
-      await cliente.query("update profissional set foto_chave = null where id = $1", [pedido.id]);
+      const valoresUpd: unknown[] = [pedido.id];
+      const escopoUpd = escopoDoCliente(ator, "profissional", valoresUpd);
+      const whereUpd = escopoUpd ? `id = $1 and ${escopoUpd}` : "id = $1";
+      const upd = await cliente.query(
+        `update profissional set foto_chave = null where ${whereUpd}`,
+        valoresUpd,
+      );
+      if (upd.rowCount !== 1) {
+        await cliente.query("rollback");
+        throw new ErroHttp(404, "Profissional não encontrado.");
+      }
     }
     await cliente.query("commit");
   } catch (erro) {
@@ -184,5 +230,5 @@ export async function removerFotoProfissional(
       console.error(`foto do profissional: apagar objeto falhou (${anterior}): ${descartar(erro)}`);
     }
   }
-  return obterProfissional(pedido.autorizacao, pedido.id, deps);
+  return obterProfissional(pedido.autorizacao, pedido.id, deps, ator);
 }

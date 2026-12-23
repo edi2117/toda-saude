@@ -154,8 +154,19 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
     },
     async lerUsuario(sub) {
       const admin = admins.get(sub);
-      if (!admin || admin === "falha") throw new Error("admin indisponível");
-      return admin;
+      if (admin === "falha") throw new Error("admin indisponível");
+      if (admin) return admin;
+      for (const item of tokens.values()) {
+        if (item.sub === sub) {
+          return {
+            email: item.email,
+            nome: item.name,
+            papeis: item.papeis ?? [],
+            senhaTemporaria: false,
+          };
+        }
+      }
+      throw new Error("admin indisponível");
     },
   };
   await migrar(pool);
@@ -170,7 +181,7 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
     assert.equal(assinatura.status, 401);
     assert.deepEqual(assinatura.corpo, { mensagem: "Sessão inválida." });
 
-    for (const papel of ["medicina", "enfermagem", "odontologia", "apoio", "vigilancia", "gestao_unidade"]) {
+    for (const papel of ["medicina", "enfermagem", "odontologia", "apoio", "vigilancia"]) {
       tokens.set(papel, {
         sub: `teste-guarda-${papel}`,
         email: `${papel}@todasaude.local`,
@@ -186,12 +197,40 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
       assert.equal(gravado.rowCount, 0, papel);
     }
 
+    tokens.set("gestao_unidade", {
+      sub: "teste-guarda-gestao_unidade",
+      email: "gestao_unidade@todasaude.local",
+      name: "gestao_unidade",
+      papeis: ["gestao_unidade"],
+    });
+    const recusaGestorSemLinha = await pedir(base, "/cbos", "gestao_unidade");
+    assert.equal(recusaGestorSemLinha.status, 401);
+    assert.deepEqual(recusaGestorSemLinha.corpo, { mensagem: "Sessão inválida." });
+    assert.equal(
+      (await pool.query("select id from usuario where conta_id = $1", ["teste-guarda-gestao_unidade"])).rowCount,
+      0,
+    );
+
     tokens.set("gestao", {
       sub: "teste-guarda-gestao",
       email: "Gestao.Teste@todasaude.local",
       name: "Gestão Teste",
       papeis: ["gestao"],
     });
+    const recusaAdminSemLinha = await pedir(base, "/cbos", "gestao");
+    assert.equal(recusaAdminSemLinha.status, 401);
+    assert.deepEqual(recusaAdminSemLinha.corpo, { mensagem: "Sessão inválida." });
+    assert.equal(
+      (await pool.query("select id from usuario where conta_id = $1", ["teste-guarda-gestao"])).rowCount,
+      0,
+    );
+
+    await pool.query(
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+       values ($1, 'teste-guarda-gestao', 'gestao.teste@todasaude.local', 'Gestão Teste', 'administrador', 'ativo', 'admin', null)`,
+      [randomUUID()],
+    );
+
     const lista = await pedir(base, "/cbos", "gestao");
     assert.equal(lista.status, 200);
     const codigos = lista.corpo as { codigo: string; descricao: string; papel?: string }[];
@@ -214,33 +253,19 @@ test("guarda o catálogo para gestao e recusa os outros papéis", async () => {
       assert.deepEqual(fora.corpo, { mensagem: "CBO fora do catálogo." });
     }
 
-    const admin = await pool.query(
-      "select email, nome, tipo, situacao from usuario where conta_id = $1",
-      ["teste-guarda-gestao"],
-    );
-    assert.equal(admin.rowCount, 1);
-    assert.equal(admin.rows[0].email, "gestao.teste@todasaude.local");
-    assert.equal(admin.rows[0].tipo, "administrador");
-    assert.equal(admin.rows[0].situacao, "ativo");
-    await pedir(base, "/cbos", "gestao");
-    const deNovo = await pool.query("select count(*)::int as n from usuario where conta_id = $1", [
-      "teste-guarda-gestao",
-    ]);
-    assert.equal(Number(deNovo.rows[0].n), 1);
-
     tokens.set("sem-claim", { sub: "teste-guarda-sem-claim" });
     admins.set("teste-guarda-sem-claim", {
       email: "Sem.Claim@todasaude.local",
       nome: "Sem Claim",
       papeis: ["gestao"],
     });
+    await pool.query(
+      `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+       values ($1, 'teste-guarda-sem-claim', 'sem.claim@todasaude.local', 'Sem Claim', 'administrador', 'ativo', 'admin', null)`,
+      [randomUUID()],
+    );
     const peloAdmin = await pedir(base, "/cbos", "sem-claim");
     assert.equal(peloAdmin.status, 200);
-    const semClaim = await pool.query("select nome, tipo from usuario where conta_id = $1", [
-      "teste-guarda-sem-claim",
-    ]);
-    assert.equal(semClaim.rows[0].nome, "Sem Claim");
-    assert.equal(semClaim.rows[0].tipo, "administrador");
 
     tokens.set("admin-fora", { sub: "teste-guarda-admin-fora" });
     admins.set("teste-guarda-admin-fora", "falha");
@@ -267,7 +292,17 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
     async verificarToken(token) {
       return tokens.get(token) ?? null;
     },
-    async lerUsuario() {
+    async lerUsuario(sub) {
+      for (const item of tokens.values()) {
+        if (item.sub === sub) {
+          return {
+            email: item.email,
+            nome: item.name,
+            papeis: item.papeis ?? [],
+            senhaTemporaria: false,
+          };
+        }
+      }
       throw new Error("admin indisponível");
     },
     async criarUsuario(login) {
@@ -287,6 +322,11 @@ test("cria o profissional com senha temporária e recusa duplicata", async () =>
   });
   await migrar(pool);
   await limparCriacoes(pool);
+  await pool.query(
+    `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+     values ($1, 'teste-cria-gestor', 'gestor.cria@todasaude.local', 'Gestor', 'administrador', 'ativo', 'admin', null)`,
+    [randomUUID()],
+  );
   const deps = { pool, portas };
   const base = await escutarCriacao(deps, esquema);
   const ficha = {
@@ -505,7 +545,17 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
     async verificarToken(token) {
       return tokens.get(token) ?? null;
     },
-    async lerUsuario() {
+    async lerUsuario(sub) {
+      for (const item of tokens.values()) {
+        if (item.sub === sub) {
+          return {
+            email: item.email,
+            nome: item.name,
+            papeis: item.papeis ?? [],
+            senhaTemporaria: false,
+          };
+        }
+      }
       throw new Error("admin indisponível");
     },
     async criarUsuario(login) {
@@ -541,6 +591,11 @@ test("abre, edita, troca a senha e conclui o primeiro acesso", async () => {
   });
   await migrar(pool);
   await limparFichas(pool);
+  await pool.query(
+    `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+     values ($1, 'teste-ficha-gestor', 'gestor.ficha@todasaude.local', 'Gestor', 'administrador', 'ativo', 'admin', null)`,
+    [randomUUID()],
+  );
   const deps = { pool, portas };
   const base = await escutarFicha(deps, esquema);
   const ana = {
@@ -863,7 +918,17 @@ function portasGestao(prefixo: string) {
     async verificarToken(token) {
       return tokens.get(token) ?? null;
     },
-    async lerUsuario() {
+    async lerUsuario(sub) {
+      for (const item of tokens.values()) {
+        if (item.sub === sub) {
+          return {
+            email: item.email,
+            nome: item.name,
+            papeis: item.papeis ?? [],
+            senhaTemporaria: false,
+          };
+        }
+      }
       throw new Error("admin indisponível");
     },
     async criarUsuario() {
@@ -900,6 +965,14 @@ async function limparPrefixo(pool: ReturnType<typeof criarPool>, prefixo: string
   await pool.query("delete from usuario where conta_id like $1", [`${prefixo}%`]);
 }
 
+async function prepararAdminPrefixo(pool: ReturnType<typeof criarPool>, prefixo: string) {
+  await pool.query(
+    `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
+     values ($1, $2, $3, 'Gestor', 'administrador', 'ativo', 'admin', null)`,
+    [randomUUID(), `${prefixo}-gestor`, `${prefixo}@todasaude.local`],
+  );
+}
+
 test("grava a ficha civil, o endereço e o vínculo", async () => {
   const pool = criarPool(urlDoTeste());
   const esquema = await carregarCorpoProfissionalCriacao(
@@ -908,6 +981,7 @@ test("grava a ficha civil, o endereço e o vínculo", async () => {
   const { portas } = portasGestao("teste-grava");
   await migrar(pool);
   await limparPrefixo(pool, "teste-grava");
+  await prepararAdminPrefixo(pool, "teste-grava");
   const base = await escutarFicha({ pool, portas }, esquema);
   const corpo = {
     ...fichaValida,
@@ -977,6 +1051,7 @@ test("a lista não devolve a ficha civil", async () => {
   const { portas } = portasGestao("teste-lista");
   await migrar(pool);
   await limparPrefixo(pool, "teste-lista");
+  await prepararAdminPrefixo(pool, "teste-lista");
   const base = await escutarFicha({ pool, portas }, esquema);
   try {
     const primeira = await enviar(base, "/profissionais", "gestao", {
@@ -1023,6 +1098,7 @@ test("filtra profissionais por nome, CPF, unidade e papel", async () => {
   const { portas } = portasGestao("teste-filtro43");
   await migrar(pool);
   await limparPrefixo(pool, "teste-filtro43");
+  await prepararAdminPrefixo(pool, "teste-filtro43");
   const deps = { pool, portas };
   const base = await escutarFicha(deps, esquema);
   let sequencia = 0;
@@ -1116,6 +1192,8 @@ test("recusa cada mensagem da tabela de 400", async () => {
   );
   const { portas } = portasGestao("teste-400");
   await migrar(pool);
+  await limparPrefixo(pool, "teste-400");
+  await prepararAdminPrefixo(pool, "teste-400");
   const base = await escutarCriacao({ pool, portas }, esquema);
   const casos: { corpo: Record<string, unknown>; mensagem: string }[] = [
     { corpo: { ...fichaValida, cpf: "11111111111" }, mensagem: "CPF inválido." },
@@ -1165,6 +1243,7 @@ test("CPF e CNS repetidos respondem 409", async () => {
   const { portas, apagados } = portasGestao("teste-unico");
   await migrar(pool);
   await limparPrefixo(pool, "teste-unico");
+  await prepararAdminPrefixo(pool, "teste-unico");
   const deps = { pool, portas };
   const base = await escutarFicha(deps, esquema);
   const um = {
@@ -1259,6 +1338,7 @@ test("ficha sem os campos novos abre com nulo e aceita a ficha nova", async () =
   const { portas } = portasGestao("teste-legado");
   await migrar(pool);
   await limparPrefixo(pool, "teste-legado");
+  await prepararAdminPrefixo(pool, "teste-legado");
   const base = await escutarFicha({ pool, portas }, esquema);
   const usuarioId = randomUUID();
   const profissionalId = randomUUID();

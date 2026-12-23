@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 2
 Toca: `services/api/src/pacientes/`, `services/api/src/profissionais/`, `services/api/src/usuarios/`, `services/api/test/pacientes.test.ts`, `services/api/test/profissionais.test.ts`, `services/api/test/profissionais-foto.test.ts`

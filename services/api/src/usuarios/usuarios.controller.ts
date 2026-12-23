@@ -8,12 +8,14 @@ import {
   Inject,
   Param,
   Post,
+  Req,
   UseGuards,
 } from "@nestjs/common";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Pool } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
+import { type AtorGestao, registrarConflitoDoGestor } from "../auth/guard.ts";
 import { POOL, PORTAS, type PortasAutenticacao } from "../auth/portas.ts";
 import { AdminGestorGuard } from "../auth/guard-admin-gestor.ts";
 import {
@@ -21,6 +23,13 @@ import {
   inativarUsuario,
   listarUsuarios,
 } from "./usuarios.service.ts";
+
+type PedidoUsuarios = {
+  atorGestao?: AtorGestao;
+  method?: string;
+  path?: string;
+  url?: string;
+};
 
 @UseGuards(AdminGestorGuard)
 @Controller()
@@ -32,20 +41,25 @@ export class UsuariosController {
 
   @Post("gestao/usuarios")
   @HttpCode(201)
-  criar(@Body() corpo: unknown, @Headers("authorization") autorizacao?: string) {
+  criar(
+    @Req() pedido: PedidoUsuarios,
+    @Body() corpo: unknown,
+    @Headers("authorization") autorizacao?: string,
+  ) {
     return this.chamar(async () => {
       const esquema = await carregarCorpoUsuario(__dirname);
-      return criarUsuario({ autorizacao, corpo }, this.deps(), esquema);
-    });
+      return criarUsuario({ autorizacao, ator: pedido.atorGestao, corpo }, this.deps(), esquema);
+    }, pedido);
   }
 
   @Get("gestao/usuarios")
-  listar(@Headers("authorization") autorizacao?: string) {
-    return this.chamar(() => listarUsuarios(autorizacao, this.deps()));
+  listar(@Req() pedido: PedidoUsuarios, @Headers("authorization") autorizacao?: string) {
+    return this.chamar(() => listarUsuarios(autorizacao, this.deps(), pedido.atorGestao), pedido);
   }
 
   @Post("gestao/usuarios/:id/inativar")
   inativar(
+    @Req() pedido: PedidoUsuarios,
     @Param("id") id: string,
     @Body() corpo: unknown,
     @Headers("authorization") autorizacao?: string,
@@ -55,20 +69,24 @@ export class UsuariosController {
         corpo && typeof corpo === "object" && "motivo" in corpo
           ? String((corpo as { motivo?: unknown }).motivo ?? "")
           : "";
-      return inativarUsuario(id, motivo, this.deps());
-    });
+      return inativarUsuario(id, motivo, this.deps(), autorizacao, pedido.atorGestao);
+    }, pedido);
   }
 
   private deps() {
     return { pool: this.pool, portas: this.portas, autenticacao: this.portas };
   }
 
-  private async chamar<T>(acao: () => Promise<T>): Promise<T> {
+  private async chamar<T>(acao: () => Promise<T>, pedido?: PedidoUsuarios): Promise<T> {
     try {
       return await acao();
     } catch (erro) {
       if (erro instanceof ErroHttp) {
-        throw new HttpException({ mensagem: erro.message }, erro.status);
+        const mensagem =
+          erro.status === 409
+            ? registrarConflitoDoGestor(pedido?.atorGestao, erro.message, pedido)
+            : erro.message;
+        throw new HttpException({ mensagem }, erro.status);
       }
       throw erro;
     }

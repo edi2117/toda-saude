@@ -1,13 +1,13 @@
 import type { Pool } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
-import { exigirGestao, type Dependencias } from "../auth/guard.ts";
+import { exigirGestaoLocal, type Dependencias } from "../auth/guard.ts";
 import { derivarCbo } from "./cbo.ts";
 
 export async function tratarCatalogo(
   pedido: { caminho: string; autorizacao?: string },
   deps: Dependencias,
 ): Promise<unknown> {
-  await exigirGestao(pedido.autorizacao, deps);
+  await exigirGestaoLocal(pedido.autorizacao, deps);
 
   if (pedido.caminho === "/cbos") {
     const lista = await deps.pool.query<{ codigo: string; descricao: string }>(

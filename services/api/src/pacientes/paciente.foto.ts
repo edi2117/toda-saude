@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { BadRequestException, PayloadTooLargeException } from "@nestjs/common";
 import { ErroHttp } from "../auth/erro.ts";
-import { type Dependencias, exigirGestao } from "../auth/guard.ts";
+import {
+  type AtorGestao,
+  type Dependencias,
+  escopoDoCliente,
+  exigirGestaoLocal,
+} from "../auth/guard.ts";
 import type { PortasArquivo } from "./paciente.arquivos.ts";
 import { obterPaciente, type Paciente } from "./paciente.service.ts";
 
@@ -59,12 +64,22 @@ async function gravarAuditoriaFoto(
 }
 
 export async function guardarFotoPaciente(
-  pedido: { autorizacao?: string; id: string; arquivo?: ArquivoRecebido },
+  pedido: { autorizacao?: string; ator?: AtorGestao; id: string; arquivo?: ArquivoRecebido },
   deps: Dependencias,
   arquivos: PortasArquivo,
 ): Promise<Paciente> {
-  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
   if (!UUID.test(pedido.id)) throw new ErroHttp(404, "Paciente não encontrado.");
+
+  const valoresCheck: unknown[] = [pedido.id];
+  const escopoCheck = escopoDoCliente(ator, "paciente", valoresCheck);
+  const whereCheck = escopoCheck ? `id = $1 and ${escopoCheck}` : "id = $1";
+  const existe = await deps.pool.query(
+    `select id from paciente where ${whereCheck}`,
+    valoresCheck,
+  );
+  if (!existe.rows[0]) throw new ErroHttp(404, "Paciente não encontrado.");
+
   const bytes = pedido.arquivo?.buffer;
   if (!bytes || bytes.length < 1 || bytes.length > LIMITE_FOTO_PACIENTE) {
     throw new ErroHttp(400, "Foto inválida.");
@@ -92,9 +107,12 @@ export async function guardarFotoPaciente(
   let anterior: string | null = null;
   try {
     await cliente.query("begin");
+    const valoresSel: unknown[] = [pedido.id];
+    const escopoSel = escopoDoCliente(ator, "paciente", valoresSel);
+    const whereSel = escopoSel ? `id = $1 and ${escopoSel}` : "id = $1";
     const atual = await cliente.query<{ foto_chave: string | null }>(
-      "select foto_chave from paciente where id = $1 for update",
-      [pedido.id],
+      `select foto_chave from paciente where ${whereSel} for update`,
+      valoresSel,
     );
     if (!atual.rows[0]) {
       await cliente.query("rollback");
@@ -102,7 +120,18 @@ export async function guardarFotoPaciente(
       throw new ErroHttp(404, "Paciente não encontrado.");
     }
     anterior = atual.rows[0].foto_chave;
-    await cliente.query("update paciente set foto_chave = $1 where id = $2", [chave, pedido.id]);
+    const valoresUpd: unknown[] = [chave, pedido.id];
+    const escopoUpd = escopoDoCliente(ator, "paciente", valoresUpd);
+    const whereUpd = escopoUpd ? `id = $2 and ${escopoUpd}` : "id = $2";
+    const upd = await cliente.query(
+      `update paciente set foto_chave = $1 where ${whereUpd}`,
+      valoresUpd,
+    );
+    if (upd.rowCount !== 1) {
+      await cliente.query("rollback");
+      await apagarNova();
+      throw new ErroHttp(404, "Paciente não encontrado.");
+    }
     await cliente.query("commit");
   } catch (erro) {
     if (erro instanceof ErroHttp) throw erro;
@@ -127,19 +156,22 @@ export async function guardarFotoPaciente(
       console.error(`foto do paciente: apagar anterior falhou (${anterior}): ${descartar(erro)}`);
     }
   }
-  return obterPaciente(pedido.autorizacao, pedido.id, deps);
+  return obterPaciente(pedido.autorizacao, pedido.id, deps, ator);
 }
 
 export async function lerFotoPaciente(
-  pedido: { autorizacao?: string; id: string },
+  pedido: { autorizacao?: string; ator?: AtorGestao; id: string },
   deps: Dependencias,
   arquivos: PortasArquivo,
 ): Promise<{ bytes: Buffer; tipo: string }> {
-  await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
   if (!UUID.test(pedido.id)) throw new ErroHttp(404, "Paciente não encontrado.");
+  const valores: unknown[] = [pedido.id];
+  const escopo = escopoDoCliente(ator, "paciente", valores);
+  const where = escopo ? `id = $1 and ${escopo}` : "id = $1";
   const linhas = await deps.pool.query<{ foto_chave: string | null }>(
-    "select foto_chave from paciente where id = $1",
-    [pedido.id],
+    `select foto_chave from paciente where ${where}`,
+    valores,
   );
   if (!linhas.rows[0]) throw new ErroHttp(404, "Paciente não encontrado.");
   const chave = linhas.rows[0].foto_chave;
@@ -156,20 +188,23 @@ export async function lerFotoPaciente(
 }
 
 export async function removerFotoPaciente(
-  pedido: { autorizacao?: string; id: string },
+  pedido: { autorizacao?: string; ator?: AtorGestao; id: string },
   deps: Dependencias,
   arquivos: PortasArquivo,
 ): Promise<Paciente> {
-  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
   if (!UUID.test(pedido.id)) throw new ErroHttp(404, "Paciente não encontrado.");
 
   const cliente = await deps.pool.connect();
   let anterior: string | null = null;
   try {
     await cliente.query("begin");
+    const valoresSel: unknown[] = [pedido.id];
+    const escopoSel = escopoDoCliente(ator, "paciente", valoresSel);
+    const whereSel = escopoSel ? `id = $1 and ${escopoSel}` : "id = $1";
     const atual = await cliente.query<{ foto_chave: string | null }>(
-      "select foto_chave from paciente where id = $1 for update",
-      [pedido.id],
+      `select foto_chave from paciente where ${whereSel} for update`,
+      valoresSel,
     );
     if (!atual.rows[0]) {
       await cliente.query("rollback");
@@ -177,7 +212,17 @@ export async function removerFotoPaciente(
     }
     anterior = atual.rows[0].foto_chave;
     if (anterior) {
-      await cliente.query("update paciente set foto_chave = null where id = $1", [pedido.id]);
+      const valoresUpd: unknown[] = [pedido.id];
+      const escopoUpd = escopoDoCliente(ator, "paciente", valoresUpd);
+      const whereUpd = escopoUpd ? `id = $1 and ${escopoUpd}` : "id = $1";
+      const upd = await cliente.query(
+        `update paciente set foto_chave = null where ${whereUpd}`,
+        valoresUpd,
+      );
+      if (upd.rowCount !== 1) {
+        await cliente.query("rollback");
+        throw new ErroHttp(404, "Paciente não encontrado.");
+      }
     }
     await cliente.query("commit");
   } catch (erro) {
@@ -201,5 +246,5 @@ export async function removerFotoPaciente(
       console.error(`foto do paciente: apagar objeto falhou (${anterior}): ${descartar(erro)}`);
     }
   }
-  return obterPaciente(pedido.autorizacao, pedido.id, deps);
+  return obterPaciente(pedido.autorizacao, pedido.id, deps, ator);
 }

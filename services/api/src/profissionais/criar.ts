@@ -2,8 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ErroHttp } from "../auth/erro.ts";
-import type { Dependencias } from "../auth/guard.ts";
-import { exigirGestao } from "../auth/guard.ts";
+import { type AtorGestao, type Dependencias, exigirGestaoLocal } from "../auth/guard.ts";
 import { resolverClienteDoCadastro } from "../clientes/clientes.service.ts";
 import { derivarCbo } from "./cbo.ts";
 
@@ -62,10 +61,14 @@ export function fichaDeCorpo(
   email: string,
   situacao: string,
   temFoto = false,
+  clienteId = "",
+  clienteNome = "",
 ) {
   return {
     id,
     temFoto,
+    clienteId,
+    clienteNome,
     nome: corpo.nome,
     email,
     cbo: corpo.cbo,
@@ -140,11 +143,11 @@ export function carregarCorpoProfissionalCriacao(diretorio: string): Promise<Esq
 }
 
 export async function criarProfissional(
-  pedido: { autorizacao?: string; corpo: unknown },
+  pedido: { autorizacao?: string; ator?: AtorGestao; corpo: unknown },
   deps: Dependencias,
   esquema: EsquemaCorpo,
 ) {
-  const ator = await exigirGestao(pedido.autorizacao, deps);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps));
   const lido = esquema.safeParse(pedido.corpo);
   if (!lido.success) {
     throw new ErroHttp(400, lido.error.issues[0]?.message ?? "Preencha Nome.");
@@ -152,7 +155,7 @@ export async function criarProfissional(
   const corpo = lido.data;
   const clienteId = await resolverClienteDoCadastro(
     deps.pool,
-    { perfil: "admin", clienteId: null },
+    ator,
     corpo.clienteId,
   );
   const derivado = derivarCbo(corpo.cbo);
@@ -197,7 +200,12 @@ export async function criarProfissional(
     });
     loginId = criado.id;
   } catch (erro) {
-    if (erro instanceof ErroHttp) throw erro;
+    if (erro instanceof ErroHttp) {
+      if (erro.status === 409) {
+        console.error("Conta externa sem usuário local. /profissionais");
+      }
+      throw erro;
+    }
     throw new ErroHttp(502, "Não foi possível criar o login.");
   }
 
@@ -269,6 +277,7 @@ export async function criarProfissional(
     try {
       await deps.portas.apagarUsuario(loginId);
     } catch {
+      console.error(`Conta externa órfã: ${loginId}`);
       throw new ErroHttp(502, "Não foi possível criar o login.");
     }
     if (unica) throw new ErroHttp(409, unica);
@@ -284,8 +293,21 @@ export async function criarProfissional(
     [randomUUID(), ator.usuarioId, profissionalId],
   );
 
+  const clienteNome =
+    (await deps.pool.query<{ nome: string }>("select nome from cliente where id = $1", [clienteId]))
+      .rows[0]?.nome ?? "";
+
   return {
-    ...fichaDeCorpo(profissionalId, corpo, derivado, email, "convite_pendente"),
+    ...fichaDeCorpo(
+      profissionalId,
+      corpo,
+      derivado,
+      email,
+      "convite_pendente",
+      false,
+      clienteId,
+      clienteNome,
+    ),
     senhaTemporaria: senha,
   };
 }

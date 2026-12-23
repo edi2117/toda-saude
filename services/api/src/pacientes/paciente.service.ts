@@ -3,7 +3,13 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Pool, PoolClient } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
-import { type Dependencias, exigirGestao, recusarClienteIdNaAlteracao } from "../auth/guard.ts";
+import {
+  type AtorGestao,
+  type Dependencias,
+  escopoDoCliente,
+  exigirGestaoLocal,
+  recusarClienteIdNaAlteracao,
+} from "../auth/guard.ts";
 import { resolverClienteDoCadastro } from "../clientes/clientes.service.ts";
 import { senhaTemporaria } from "../profissionais/criar.ts";
 
@@ -235,11 +241,32 @@ function mapearPaciente(linha: LinhaPaciente): Paciente {
   };
 }
 
-async function lerPacientePorId(pool: Pool | PoolClient, id: string): Promise<Paciente | null> {
+async function lerPacientePorId(
+  pool: Pool | PoolClient,
+  id: string,
+  ator?: AtorGestao,
+): Promise<Paciente | null> {
   if (!REGEX_UUID.test(id)) return null;
-  const resultado = await pool.query<LinhaPaciente>(`${SELECT_PACIENTE} where p.id = $1`, [id]);
+  const valores: unknown[] = [id];
+  const escopo = ator ? escopoDoCliente(ator, "p", valores) : "";
+  const where = escopo ? `p.id = $1 and ${escopo}` : "p.id = $1";
+  const resultado = await pool.query<LinhaPaciente>(`${SELECT_PACIENTE} where ${where}`, valores);
   const linha = resultado.rows[0];
   return linha ? mapearPaciente(linha) : null;
+}
+
+function nomeRestricaoPaciente(erro: unknown): string | undefined {
+  if (typeof erro !== "object" || erro === null || !("code" in erro)) return undefined;
+  if ((erro as { code?: string }).code !== "23505") return undefined;
+  return (erro as { constraint?: string }).constraint;
+}
+
+function mensagemUnicaPaciente(restricao: string | undefined): string | undefined {
+  if (restricao === "paciente_cpf_key") return "Já existe paciente com este CPF.";
+  if (restricao === "paciente_email_key") return "Já existe paciente com este e-mail.";
+  if (restricao === "paciente_cns_key") return "Já existe paciente com este CNS.";
+  if (restricao === "usuario_email_key") return "E-mail já cadastrado.";
+  return undefined;
 }
 
 export async function listarPacientes(
@@ -247,8 +274,9 @@ export async function listarPacientes(
   deps: Dependencias,
   busca?: unknown,
   situacao?: unknown,
+  atorRecebido?: AtorGestao,
 ): Promise<Paciente[]> {
-  await exigirGestao(autorizacao, deps, SEM_PERMISSAO);
+  const ator = atorRecebido ?? (await exigirGestaoLocal(autorizacao, deps, SEM_PERMISSAO));
   if (busca !== undefined && typeof busca !== "string") {
     throw new ErroHttp(400, "Busca inválida.");
   }
@@ -263,6 +291,9 @@ export async function listarPacientes(
 
   const filtros: string[] = [];
   const valores: unknown[] = [];
+
+  const escopo = escopoDoCliente(ator, "p", valores);
+  if (escopo) filtros.push(escopo);
 
   if (situacao === "ativo" || situacao === "inativo") {
     valores.push(situacao);
@@ -301,9 +332,10 @@ export async function obterPaciente(
   autorizacao: string | undefined,
   id: string,
   deps: Dependencias,
+  atorRecebido?: AtorGestao,
 ): Promise<Paciente> {
-  await exigirGestao(autorizacao, deps, SEM_PERMISSAO);
-  const paciente = await lerPacientePorId(deps.pool, id);
+  const ator = atorRecebido ?? (await exigirGestaoLocal(autorizacao, deps, SEM_PERMISSAO));
+  const paciente = await lerPacientePorId(deps.pool, id, ator);
   if (!paciente) throw new ErroHttp(404, "Paciente não encontrado.");
   return paciente;
 }
@@ -341,24 +373,30 @@ async function conferirUnidadeDoPaciente(
   cliente: PoolClient,
   unidadeId: string | null,
   clienteId: string,
+  ator: AtorGestao,
 ): Promise<void> {
   if (!unidadeId) return;
   const un = await cliente.query<{ id: string; cliente_id: string }>(
     "select id, cliente_id from unidade where id = $1 limit 1",
     [unidadeId],
   );
-  if (!un.rows[0]) throw new ErroHttp(400, "Unidade informada não existe.");
+  if (!un.rows[0]) {
+    if (ator.perfil === "gestor") {
+      throw new ErroHttp(404, "Unidade não encontrada.");
+    }
+    throw new ErroHttp(400, "Unidade informada não existe.");
+  }
   if (un.rows[0].cliente_id !== clienteId) {
     throw new ErroHttp(404, "Unidade não encontrada.");
   }
 }
 
 export async function criarPaciente(
-  pedido: { autorizacao?: string; corpo: unknown },
+  pedido: { autorizacao?: string; ator?: AtorGestao; corpo: unknown },
   deps: Dependencias,
   esquemas: EsquemasPaciente,
 ): Promise<Paciente> {
-  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
   const validado = esquemas.corpoPacienteCriacao.safeParse(pedido.corpo);
   if (!validado.success) {
     const primeira = validado.error.issues[0];
@@ -367,7 +405,7 @@ export async function criarPaciente(
   const corpo = validado.data;
   const clienteId = await resolverClienteDoCadastro(
     deps.pool,
-    { perfil: "admin", clienteId: null },
+    ator,
     corpo.clienteId,
   );
   const id = randomUUID();
@@ -376,7 +414,7 @@ export async function criarPaciente(
   const cliente = await deps.pool.connect();
   try {
     await cliente.query("begin");
-    await conferirUnidadeDoPaciente(cliente, corpo.unidadeId, clienteId);
+    await conferirUnidadeDoPaciente(cliente, corpo.unidadeId, clienteId, ator);
     await verificarUnicidadePaciente(cliente, corpo);
 
     let usuarioId: string | null = null;
@@ -389,14 +427,21 @@ export async function criarPaciente(
         throw new ErroHttp(409, "E-mail já possui conta de usuário vinculada.");
       }
       senhaGerada = senhaTemporaria();
-      const criada = await deps.portas.criarUsuario({
-        username: corpo.email,
-        email: corpo.email,
-        nome: corpo.nome,
-        papel: "cidadao",
-        senha: senhaGerada,
-      });
-      contaCriadaId = criada.id;
+      try {
+        const criada = await deps.portas.criarUsuario({
+          username: corpo.email,
+          email: corpo.email,
+          nome: corpo.nome,
+          papel: "cidadao",
+          senha: senhaGerada,
+        });
+        contaCriadaId = criada.id;
+      } catch (erro) {
+        if (erro instanceof ErroHttp && erro.status === 409) {
+          console.error("Conta externa sem usuário local. /pacientes");
+        }
+        throw erro;
+      }
       usuarioId = randomUUID();
       await cliente.query(
         `insert into usuario (id, conta_id, email, nome, tipo, situacao, perfil, cliente_id)
@@ -453,15 +498,19 @@ export async function criarPaciente(
       // transação já encerrada
     }
     if (contaCriadaId) {
-      await deps.portas.apagarUsuario(contaCriadaId).catch(() => undefined);
+      await deps.portas.apagarUsuario(contaCriadaId).catch(() => {
+        console.error(`Conta externa órfã: ${contaCriadaId}`);
+      });
     }
     if (erro instanceof ErroHttp) throw erro;
+    const unica = mensagemUnicaPaciente(nomeRestricaoPaciente(erro));
+    if (unica) throw new ErroHttp(409, unica);
     throw new ErroHttp(503, "Não foi possível cadastrar o paciente.");
   } finally {
     cliente.release();
   }
 
-  const criado = await lerPacientePorId(deps.pool, id);
+  const criado = await lerPacientePorId(deps.pool, id, ator);
   if (!criado) throw new ErroHttp(503, "Não foi possível carregar o paciente criado.");
   return senhaGerada ? { ...criado, senhaTemporaria: senhaGerada } : criado;
 }
@@ -469,13 +518,14 @@ export async function criarPaciente(
 export async function atualizarPaciente(
   pedido: {
     autorizacao?: string;
+    ator?: AtorGestao;
     id: string;
     corpo: unknown;
   },
   deps: Dependencias,
   esquemas: EsquemasPaciente,
 ): Promise<Paciente> {
-  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
   if (!REGEX_UUID.test(pedido.id)) throw new ErroHttp(404, "Paciente não encontrado.");
   recusarClienteIdNaAlteracao(pedido.corpo);
 
@@ -489,6 +539,9 @@ export async function atualizarPaciente(
 
   try {
     await cliente.query("begin");
+    const valoresAtual: unknown[] = [pedido.id];
+    const escopoAtual = escopoDoCliente(ator, "paciente", valoresAtual);
+    const whereAtual = escopoAtual ? `id = $1 and ${escopoAtual}` : "id = $1";
     const atualRes = await cliente.query<{
       id: string;
       usuario_id: string | null;
@@ -514,16 +567,38 @@ export async function atualizarPaciente(
       `select id, usuario_id, nome, to_char(nascimento, 'YYYY-MM-DD') as nascimento,
               cpf, telefone, email, nome_mae, sexo, tipo_sanguineo, cns, cep, logradouro,
               numero, complemento, bairro, municipio, uf, unidade_id, cliente_id
-       from paciente where id = $1 for update`,
-      [pedido.id],
+       from paciente where ${whereAtual} for update`,
+      valoresAtual,
     );
     const atual = atualRes.rows[0];
     if (!atual) throw new ErroHttp(404, "Paciente não encontrado.");
 
-    await conferirUnidadeDoPaciente(cliente, corpo.unidadeId, atual.cliente_id);
+    await conferirUnidadeDoPaciente(cliente, corpo.unidadeId, atual.cliente_id, ator);
     await verificarUnicidadePaciente(cliente, corpo, pedido.id);
 
-    await cliente.query(
+    const valoresUpdate: unknown[] = [
+      pedido.id,
+      corpo.nome,
+      corpo.nascimento,
+      corpo.cpf,
+      corpo.telefone,
+      corpo.email,
+      corpo.sexo,
+      corpo.tipoSanguineo,
+      corpo.cns,
+      corpo.cep,
+      corpo.logradouro,
+      corpo.numero,
+      corpo.complemento,
+      corpo.bairro,
+      corpo.municipio,
+      corpo.uf,
+      corpo.unidadeId,
+      corpo.nomeMae,
+    ];
+    const escopoUpdate = escopoDoCliente(ator, "paciente", valoresUpdate);
+    const whereUpdate = escopoUpdate ? `id = $1 and ${escopoUpdate}` : "id = $1";
+    const atualizadoRes = await cliente.query(
       `update paciente set
          nome = $2,
          nascimento = $3,
@@ -542,28 +617,12 @@ export async function atualizarPaciente(
          uf = $16,
          unidade_id = $17,
          nome_mae = $18
-       where id = $1`,
-      [
-        pedido.id,
-        corpo.nome,
-        corpo.nascimento,
-        corpo.cpf,
-        corpo.telefone,
-        corpo.email,
-        corpo.sexo,
-        corpo.tipoSanguineo,
-        corpo.cns,
-        corpo.cep,
-        corpo.logradouro,
-        corpo.numero,
-        corpo.complemento,
-        corpo.bairro,
-        corpo.municipio,
-        corpo.uf,
-        corpo.unidadeId,
-        corpo.nomeMae,
-      ],
+       where ${whereUpdate}`,
+      valoresUpdate,
     );
+    if (atualizadoRes.rowCount !== 1) {
+      throw new ErroHttp(404, "Paciente não encontrado.");
+    }
 
     const pares: [string, string | null, string | null][] = [
       ["nome", atual.nome, corpo.nome],
@@ -602,22 +661,24 @@ export async function atualizarPaciente(
       // transação já encerrada
     }
     if (erro instanceof ErroHttp) throw erro;
+    const unica = mensagemUnicaPaciente(nomeRestricaoPaciente(erro));
+    if (unica) throw new ErroHttp(409, unica);
     throw new ErroHttp(503, "Não foi possível atualizar o paciente.");
   } finally {
     cliente.release();
   }
 
-  const atualizado = await lerPacientePorId(deps.pool, pedido.id);
+  const atualizado = await lerPacientePorId(deps.pool, pedido.id, ator);
   if (!atualizado) throw new ErroHttp(404, "Paciente não encontrado.");
   return atualizado;
 }
 
 export async function alterarSituacaoPaciente(
-  pedido: { autorizacao?: string; id: string; corpo: unknown },
+  pedido: { autorizacao?: string; ator?: AtorGestao; id: string; corpo: unknown },
   deps: Dependencias,
   esquemas: EsquemasPaciente,
 ): Promise<Paciente> {
-  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
   if (!REGEX_UUID.test(pedido.id)) throw new ErroHttp(404, "Paciente não encontrado.");
   recusarClienteIdNaAlteracao(pedido.corpo);
 
@@ -631,11 +692,18 @@ export async function alterarSituacaoPaciente(
   const cliente = await deps.pool.connect();
   try {
     await cliente.query("begin");
+    const valoresSel: unknown[] = [pedido.id];
+    const escopoSel = escopoDoCliente(ator, "paciente", valoresSel);
+    const whereSel = escopoSel ? `id = $1 and ${escopoSel}` : "id = $1";
     const atualRes = await cliente.query<{
       id: string;
       usuario_id: string | null;
       situacao: "ativo" | "inativo";
-    }>("select id, usuario_id, situacao from paciente where id = $1 for update", [pedido.id]);
+      inativado_por: string | null;
+    }>(
+      `select id, usuario_id, situacao, inativado_por from paciente where ${whereSel} for update`,
+      valoresSel,
+    );
     const atual = atualRes.rows[0];
     if (!atual) throw new ErroHttp(404, "Paciente não encontrado.");
 
@@ -644,30 +712,95 @@ export async function alterarSituacaoPaciente(
     }
 
     if (situacao === "inativo") {
-      await cliente.query(
-        `update paciente set
-           situacao = 'inativo',
-           motivo_inativacao = $2,
-           inativado_em = now(),
-           inativado_por = $3
-         where id = $1`,
-        [pedido.id, motivo ?? "Desativado pela gestão", ator.usuarioId],
-      );
-      if (atual.usuario_id) {
-        await cliente.query("update usuario set situacao = 'bloqueado' where id = $1", [atual.usuario_id]);
+      if (atual.situacao !== "inativo") {
+        const valoresUpd: unknown[] = [
+          pedido.id,
+          motivo ?? "Desativado pela gestão",
+          ator.usuarioId,
+        ];
+        const escopoUpd = escopoDoCliente(ator, "paciente", valoresUpd);
+        const whereUpd = escopoUpd ? `id = $1 and ${escopoUpd}` : "id = $1";
+        const upd = await cliente.query(
+          `update paciente set
+             situacao = 'inativo',
+             motivo_inativacao = $2,
+             inativado_em = now(),
+             inativado_por = $3
+           where ${whereUpd}`,
+          valoresUpd,
+        );
+        if (upd.rowCount !== 1) throw new ErroHttp(404, "Paciente não encontrado.");
+        if (atual.usuario_id) {
+          const usrRes = await cliente.query<{ situacao: string }>(
+            "select situacao from usuario where id = $1 for update",
+            [atual.usuario_id],
+          );
+          const usr = usrRes.rows[0];
+          if (usr && usr.situacao !== "bloqueado") {
+            await cliente.query("update usuario set situacao = 'bloqueado' where id = $1", [
+              atual.usuario_id,
+            ]);
+            await cliente.query(
+              `insert into auditoria (id, quando, autor_id, ficha, ficha_id, acao, campo, valor_anterior, valor_novo)
+               values ($1, now(), $2, 'usuario', $3, 'inativar', 'situacao', $4, 'bloqueado')`,
+              [randomUUID(), ator.usuarioId, atual.usuario_id, usr.situacao],
+            );
+          }
+        }
       }
     } else {
-      await cliente.query(
+      if (ator.perfil === "gestor" && atual.inativado_por) {
+        const autorInat = await cliente.query<{ perfil: string }>(
+          "select perfil from usuario where id = $1",
+          [atual.inativado_por],
+        );
+        if (!autorInat.rows[0] || autorInat.rows[0].perfil === "admin") {
+          throw new ErroHttp(403, "Só o administrador reativa este paciente.");
+        }
+      }
+
+      let usr: { situacao: string; inativado_por: string | null } | null = null;
+      if (atual.usuario_id) {
+        const usrRes = await cliente.query<{
+          situacao: string;
+          inativado_por: string | null;
+        }>("select situacao, inativado_por from usuario where id = $1 for update", [
+          atual.usuario_id,
+        ]);
+        usr = usrRes.rows[0] ?? null;
+      }
+
+      const valoresUpd: unknown[] = [pedido.id];
+      const escopoUpd = escopoDoCliente(ator, "paciente", valoresUpd);
+      const whereUpd = escopoUpd ? `id = $1 and ${escopoUpd}` : "id = $1";
+      const upd = await cliente.query(
         `update paciente set
            situacao = 'ativo',
            motivo_inativacao = null,
            inativado_em = null,
            inativado_por = null
-         where id = $1`,
-        [pedido.id],
+         where ${whereUpd}`,
+        valoresUpd,
       );
-      if (atual.usuario_id) {
-        await cliente.query("update usuario set situacao = 'ativo' where id = $1", [atual.usuario_id]);
+      if (upd.rowCount !== 1) throw new ErroHttp(404, "Paciente não encontrado.");
+
+      if (atual.usuario_id && usr && (ator.perfil === "admin" || usr.inativado_por === null)) {
+        await cliente.query(
+          `update usuario
+           set situacao = 'ativo',
+               motivo_inativacao = null,
+               inativado_em = null,
+               inativado_por = null
+           where id = $1`,
+          [atual.usuario_id],
+        );
+        if (usr.situacao !== "ativo") {
+          await cliente.query(
+            `insert into auditoria (id, quando, autor_id, ficha, ficha_id, acao, campo, valor_anterior, valor_novo)
+             values ($1, now(), $2, 'usuario', $3, 'ativar', 'situacao', $4, 'ativo')`,
+            [randomUUID(), ator.usuarioId, atual.usuario_id, usr.situacao],
+          );
+        }
       }
     }
 
@@ -699,16 +832,16 @@ export async function alterarSituacaoPaciente(
     cliente.release();
   }
 
-  const atualizado = await lerPacientePorId(deps.pool, pedido.id);
+  const atualizado = await lerPacientePorId(deps.pool, pedido.id, ator);
   if (!atualizado) throw new ErroHttp(404, "Paciente não encontrado.");
   return atualizado;
 }
 
 export async function emitirSenhaTemporariaPaciente(
-  pedido: { autorizacao?: string; id: string },
+  pedido: { autorizacao?: string; ator?: AtorGestao; id: string },
   deps: Dependencias,
 ): Promise<{ senhaTemporaria: string }> {
-  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
   if (!REGEX_UUID.test(pedido.id)) throw new ErroHttp(404, "Paciente não encontrado.");
 
   let contaCriadaId: string | null = null;
@@ -716,6 +849,9 @@ export async function emitirSenhaTemporariaPaciente(
   const cliente = await deps.pool.connect();
   try {
     await cliente.query("begin");
+    const valoresSel: unknown[] = [pedido.id];
+    const escopoSel = escopoDoCliente(ator, "p", valoresSel);
+    const whereSel = escopoSel ? `p.id = $1 and ${escopoSel}` : "p.id = $1";
     const atualRes = await cliente.query<{
       id: string;
       usuario_id: string | null;
@@ -727,9 +863,9 @@ export async function emitirSenhaTemporariaPaciente(
       `select p.id, p.usuario_id, p.nome, p.email, p.cliente_id, u.conta_id
        from paciente p
        left join usuario u on u.id = p.usuario_id
-       where p.id = $1
+       where ${whereSel}
        for update of p`,
-      [pedido.id],
+      valoresSel,
     );
     const atual = atualRes.rows[0];
     if (!atual) throw new ErroHttp(404, "Paciente não encontrado.");
@@ -754,7 +890,12 @@ export async function emitirSenhaTemporariaPaciente(
           senha,
         });
       } catch (erro) {
-        if (erro instanceof ErroHttp) throw erro;
+        if (erro instanceof ErroHttp) {
+          if (erro.status === 409) {
+            console.error("Conta externa sem usuário local. /pacientes/:id/senha-temporaria");
+          }
+          throw erro;
+        }
         throw new ErroHttp(502, "Não foi possível criar o login.");
       }
       contaCriadaId = criada.id;
@@ -764,7 +905,14 @@ export async function emitirSenhaTemporariaPaciente(
          values ($1, $2, $3, $4, 'cidadao', 'ativo', 'paciente', $5)`,
         [usuarioId, contaCriadaId, atual.email, atual.nome, atual.cliente_id],
       );
-      await cliente.query("update paciente set usuario_id = $2 where id = $1", [pedido.id, usuarioId]);
+      const valoresUpdPac: unknown[] = [pedido.id, usuarioId];
+      const escopoUpdPac = escopoDoCliente(ator, "paciente", valoresUpdPac);
+      const whereUpdPac = escopoUpdPac ? `id = $1 and ${escopoUpdPac}` : "id = $1";
+      const updPac = await cliente.query(
+        `update paciente set usuario_id = $2 where ${whereUpdPac}`,
+        valoresUpdPac,
+      );
+      if (updPac.rowCount !== 1) throw new ErroHttp(404, "Paciente não encontrado.");
     } else {
       if (!atual.conta_id) {
         throw new ErroHttp(502, "Conta de acesso do paciente está incompleta.");
@@ -791,7 +939,9 @@ export async function emitirSenhaTemporariaPaciente(
       // transação já encerrada
     }
     if (contaCriadaId) {
-      await deps.portas.apagarUsuario(contaCriadaId).catch(() => undefined);
+      await deps.portas.apagarUsuario(contaCriadaId).catch(() => {
+        console.error(`Conta externa órfã: ${contaCriadaId}`);
+      });
     }
     if (erro instanceof ErroHttp) throw erro;
     throw new ErroHttp(503, "Não foi possível emitir a senha temporária.");
@@ -803,11 +953,11 @@ export async function emitirSenhaTemporariaPaciente(
 }
 
 export async function salvarConvenioPaciente(
-  pedido: { autorizacao?: string; id: string; corpo: unknown },
+  pedido: { autorizacao?: string; ator?: AtorGestao; id: string; corpo: unknown },
   deps: Dependencias,
   esquemas: EsquemasPaciente,
 ): Promise<ConvenioPaciente> {
-  const ator = await exigirGestao(pedido.autorizacao, deps, SEM_PERMISSAO);
+  const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps, SEM_PERMISSAO));
   if (!REGEX_UUID.test(pedido.id)) throw new ErroHttp(404, "Paciente não encontrado.");
   recusarClienteIdNaAlteracao(pedido.corpo);
 
@@ -822,7 +972,13 @@ export async function salvarConvenioPaciente(
   let convenioId: string = randomUUID();
   try {
     await cliente.query("begin");
-    const paciente = await cliente.query("select id from paciente where id = $1 for update", [pedido.id]);
+    const valoresPac: unknown[] = [pedido.id];
+    const escopoPac = escopoDoCliente(ator, "paciente", valoresPac);
+    const wherePac = escopoPac ? `id = $1 and ${escopoPac}` : "id = $1";
+    const paciente = await cliente.query(
+      `select id from paciente where ${wherePac} for update`,
+      valoresPac,
+    );
     if (!paciente.rows[0]) throw new ErroHttp(404, "Paciente não encontrado.");
 
     const existente = await cliente.query<{ id: string }>(

@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
-import { type Dependencias, exigirGestao } from "../auth/guard.ts";
+import {
+  type AtorGestao,
+  type Dependencias,
+  escopoDoCliente,
+  exigirGestaoLocal,
+} from "../auth/guard.ts";
 import { obterPaciente, type Paciente } from "./paciente.service.ts";
 
 const SEM_PERMISSAO = "Sem permissão para gerenciar pacientes.";
@@ -375,8 +380,9 @@ export async function obterProntuarioGestao(
   autorizacao: string | undefined,
   id: string,
   deps: Dependencias,
+  atorRecebido?: AtorGestao,
 ): Promise<ProntuarioPaciente> {
-  const paciente = await obterPaciente(autorizacao, id, deps);
+  const paciente = await obterPaciente(autorizacao, id, deps, atorRecebido);
   return carregarProntuarioPorId(deps.pool, paciente);
 }
 
@@ -384,12 +390,19 @@ export async function semearProntuarioGestao(
   autorizacao: string | undefined,
   id: string,
   deps: Dependencias,
+  atorRecebido?: AtorGestao,
 ): Promise<ProntuarioPaciente> {
-  await exigirGestao(autorizacao, deps, SEM_PERMISSAO);
+  const ator = atorRecebido ?? (await exigirGestaoLocal(autorizacao, deps, SEM_PERMISSAO));
   if (!REGEX_UUID.test(id)) throw new ErroHttp(404, "Paciente não encontrado.");
-  const existe = await deps.pool.query("select id from paciente where id = $1", [id]);
+  const valores: unknown[] = [id];
+  const escopo = escopoDoCliente(ator, "paciente", valores);
+  const where = escopo ? `id = $1 and ${escopo}` : "id = $1";
+  const existe = await deps.pool.query(
+    `select id from paciente where ${where}`,
+    valores,
+  );
   if (!existe.rows[0]) throw new ErroHttp(404, "Paciente não encontrado.");
   await popularProntuarioDemoIdempotente(deps.pool, id);
-  const paciente = await obterPaciente(autorizacao, id, deps);
+  const paciente = await obterPaciente(autorizacao, id, deps, ator);
   return carregarProntuarioPorId(deps.pool, paciente);
 }
