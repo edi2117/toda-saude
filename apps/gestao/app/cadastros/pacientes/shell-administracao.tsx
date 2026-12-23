@@ -99,7 +99,7 @@ export function ShellAdministracao({ children }: { children: ReactNode }) {
   }, []);
 
   const homeOn = pathname === "/administracao";
-  const ehGestor = usuario?.perfil === "gestor";
+  const ehAdmin = usuario?.perfil === "admin";
   const hrefClienteGestor = usuario?.clienteId
     ? `/cadastros/clientes/${usuario.clienteId}`
     : "/cadastros/clientes";
@@ -116,7 +116,7 @@ export function ShellAdministracao({ children }: { children: ReactNode }) {
             Home
           </Link>
           {GRUPOS.map((grupo) => {
-            if (grupo.id === "cli" && ehGestor) {
+            if (grupo.id === "cli" && !ehAdmin) {
               const clienteOn =
                 pathname === grupo.prefix || pathname.startsWith(`${grupo.prefix}/`);
               return (

@@ -51,11 +51,12 @@ export default function EditarCliente() {
   useEffect(() => {
     if (sessao.estado !== "token") return;
     let ativo = true;
-    void garantirUsuarioDaSessao().then((lido) => {
-      if (ativo) setUsuario(lido);
-    });
-    void obterCliente(urlDaApiPublica(), sessao.token, id).then((resposta) => {
+    void Promise.all([
+      garantirUsuarioDaSessao(),
+      obterCliente(urlDaApiPublica(), sessao.token, id),
+    ]).then(([lido, resposta]) => {
       if (!ativo) return;
+      setUsuario(lido);
       if (!resposta.ok) {
         if (resposta.status === 401) {
           esquecerToken();
@@ -138,7 +139,7 @@ export default function EditarCliente() {
   if (sessao.estado === "falha") return <p className="text-destructive" role="alert">Sessão inválida.</p>;
   if (!pronta) return <p className="text-muted-foreground">Consultando a API…</p>;
 
-  const somenteLeitura = usuario?.perfil === "gestor";
+  const somenteLeitura = usuario?.perfil !== "admin";
   const imagemExibida = previaNovoArquivo ?? fotoUrl;
 
   if (somenteLeitura) {
