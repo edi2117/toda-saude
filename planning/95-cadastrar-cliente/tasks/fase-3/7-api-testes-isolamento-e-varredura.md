@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 3
 Depende de: 1, 2, 4, 5
 Toca: `services/api/test/clientes-isolamento.test.ts`, `services/api/test/clientes.test.ts`
@@ -45,9 +45,9 @@ Fora: alterar código de produção da API (se um teste revelar defeito real em 
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification commands green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification commands green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 
