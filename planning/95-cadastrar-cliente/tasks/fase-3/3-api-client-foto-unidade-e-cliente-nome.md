@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `packages/api-client/src/unidades.ts`, `packages/api-client/src/campanhas.ts`, `packages/api-client/src/profissionais.ts`, `packages/api-client/src/usuarios.ts`, `packages/api-client/src/index.ts`

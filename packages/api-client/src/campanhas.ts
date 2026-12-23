@@ -9,6 +9,8 @@ export type Campanha = {
   descricao: string;
   exibirNaWeb: boolean;
   temImagem: boolean;
+  clienteId: string;
+  clienteNome: string;
 };
 
 async function pedir<T>(
