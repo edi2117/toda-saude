@@ -36,7 +36,13 @@ export type {
   RespostaCriarUsuario,
 } from "./usuarios";
 
-export { listarClientes } from "./clientes";
+export {
+  alterarCliente,
+  baixarFotoCliente,
+  criarCliente,
+  listarClientes,
+  obterCliente,
+} from "./clientes";
 export type { Cliente } from "./clientes";
 
 export { baixarImagemCampanha, criarCampanha, listarCampanhas } from "./campanhas";

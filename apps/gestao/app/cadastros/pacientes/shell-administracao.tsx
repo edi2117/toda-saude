@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
-type GrupoId = "prof" | "pac" | "camp" | "prot" | "unid";
+type GrupoId = "cli" | "prof" | "pac" | "camp" | "prot" | "unid";
 
 const GRUPOS: {
   id: GrupoId;
@@ -13,6 +13,13 @@ const GRUPOS: {
   lista: string;
   novo: string;
 }[] = [
+  {
+    id: "cli",
+    label: "Clientes",
+    prefix: "/cadastros/clientes",
+    lista: "/cadastros/clientes",
+    novo: "/cadastros/clientes/novo",
+  },
   {
     id: "prof",
     label: "Profissional",

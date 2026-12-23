@@ -4,6 +4,7 @@ import { POOL, PORTAS, type PortasAutenticacao } from "./auth/portas.ts";
 import { EuController as CadastroEuController } from "./cadastro/eu.controller.ts";
 import { ARQUIVOS_CAMPANHA, type PortasArquivo } from "./campanhas/arquivos.ts";
 import { CampanhasController } from "./campanhas/campanhas.controller.ts";
+import { ARQUIVOS_CLIENTE, type PortasArquivo as PortasArquivoCliente } from "./clientes/clientes.arquivos.ts";
 import { ClientesController } from "./clientes/clientes.controller.ts";
 import { ARQUIVOS_UNIDADE } from "./unidades/unidade.arquivos.ts";
 import { UnidadeController } from "./unidades/unidade.controller.ts";
@@ -28,6 +29,7 @@ export class AppModule {
     arquivosUnidade: PortasArquivo;
     arquivosProfissional: PortasArquivoProfissional;
     arquivosPaciente: PortasArquivoPaciente;
+    arquivosCliente: PortasArquivoCliente;
   }): DynamicModule {
     return {
       module: AppModule,
@@ -53,6 +55,7 @@ export class AppModule {
         { provide: ARQUIVOS_UNIDADE, useValue: opcoes.arquivosUnidade },
         { provide: ARQUIVOS_PROFISSIONAL, useValue: opcoes.arquivosProfissional },
         { provide: ARQUIVOS_PACIENTE, useValue: opcoes.arquivosPaciente },
+        { provide: ARQUIVOS_CLIENTE, useValue: opcoes.arquivosCliente },
       ],
     };
   }

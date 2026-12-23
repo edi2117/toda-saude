@@ -3,6 +3,7 @@ import { NestFactory } from "@nestjs/core";
 import { portasDaAutenticacao } from "./auth/autenticacao.ts";
 import { AppModule } from "./app.module.ts";
 import { minioDaCampanha } from "./campanhas/minio.ts";
+import { minioDoCliente } from "./clientes/minio.ts";
 import { minioDoPaciente } from "./pacientes/minio.ts";
 import { minioDoProfissional } from "./profissionais/minio.ts";
 import { minioDaUnidade } from "./unidades/minio.ts";
@@ -22,6 +23,7 @@ async function bootstrap() {
         arquivosUnidade: minioDaUnidade(),
         arquivosProfissional: minioDoProfissional(),
         arquivosPaciente: minioDoPaciente(),
+        arquivosCliente: minioDoCliente(),
       }),
     );
     ligarCors(app);
