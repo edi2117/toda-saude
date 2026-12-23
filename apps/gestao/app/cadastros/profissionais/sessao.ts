@@ -1,6 +1,10 @@
 const CHAVE = "todasaude.gestao.token";
 const CHAVE_USUARIO = "todasaude.gestao.usuario";
 
+export function urlDaApiPublica() {
+  return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4010";
+}
+
 export type Sessao =
   | { estado: "token"; token: string }
   | { estado: "redirecionando" }

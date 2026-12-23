@@ -83,7 +83,9 @@ export function Formulario() {
               Guardar senha
             </button>
             <p className="hint">
-              <a href="/entrar">Voltar ao login</a>
+              <a href="/entrar" onClick={() => esquecerToken()}>
+                Voltar ao login
+              </a>
             </p>
           </form>
         )}

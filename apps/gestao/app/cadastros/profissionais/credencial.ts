@@ -1,10 +1,10 @@
-import { urlDaApiPublica } from "./acesso";
 import {
   esquecerToken,
   guardarToken,
   guardarUsuario,
   lerToken,
   lerUsuario,
+  urlDaApiPublica,
   type PerfilSessao,
   type UsuarioSessao,
 } from "./sessao";
@@ -13,7 +13,7 @@ export type ResultadoAutenticacao = "ok" | "primeira-senha" | "erro";
 export type ResultadoTrocaSenha = { ok: true } | { ok: false; mensagem: string };
 
 const ERRO_TROCA_SENHA = "Não foi possível atualizar a senha. Tente entrar com a senha nova.";
-const PERFIS_VALIDOS = new Set<string>(["admin", "gestor", "profissional", "paciente"]);
+const PERFIS_VALIDOS = new Set<string>(["admin", "gestor"]);
 
 export function urlDaAutenticacao() {
   return process.env.NEXT_PUBLIC_AUTENTICACAO_URL ?? "http://localhost:4020";
@@ -177,6 +177,9 @@ async function carregarSessao(
       return null;
     }
     if (typeof corpoValidar.situacao === "string") usuario.situacao = corpoValidar.situacao;
+    if (usuario.situacao !== "ativo") {
+      return null;
+    }
     usuario.clienteId = typeof corpoValidar.clienteId === "string" ? corpoValidar.clienteId : null;
     usuario.clienteNome =
       typeof corpoValidar.clienteNome === "string" ? corpoValidar.clienteNome : null;
