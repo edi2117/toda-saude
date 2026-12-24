@@ -43,6 +43,13 @@ test("a estação reconsulta a sessão ao voltar o foco, no máximo a cada 60 s"
   assert.ok(fonte.includes("60_000"));
 });
 
+test("a estação abre mesmo quando o navegador não regrava o papel atual", () => {
+  assert.match(
+    ler("estacao/page.tsx"),
+    /try \{\s*guardarSessao\(token, atual\);\s*\} catch \{[^}]*\}\s*\}\s*setUsuario\(atual\);\s*setEstado\("pronto"\);/,
+  );
+});
+
 test("nenhum arquivo do app aponta para esqueci-senha até o #40 criar a rota", () => {
   const arquivos = readdirSync(app, { recursive: true, withFileTypes: true }).filter((item) =>
     item.isFile(),

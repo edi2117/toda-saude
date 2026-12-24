@@ -59,7 +59,13 @@ export default function Estacao() {
       setReconsultaFalhou(false);
       if (origem === "segundo-plano") return;
       const atual = { ...guardado, papel: decisao.papel };
-      if (atual.papel !== guardado.papel) guardarSessao(token, atual);
+      if (atual.papel !== guardado.papel) {
+        try {
+          guardarSessao(token, atual);
+        } catch {
+          // O papel guardado é só cópia: a tela usa o atual, e a próxima abertura consulta de novo.
+        }
+      }
       setUsuario(atual);
       setEstado("pronto");
       return;
