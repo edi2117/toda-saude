@@ -26,6 +26,9 @@ export type {
   Resposta,
 } from "./profissionais";
 
+export { aprovarPedidoSenha, listarPedidosSenha, marcarPedidoSuspeito } from "./senha";
+export type { PedidoSenha } from "./senha";
+
 export {
   criarUsuario,
   listarUsuarios,

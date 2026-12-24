@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   atualizarProfissional,
   baixarFotoProfissional,
+  emitirSenhaTemporaria,
   enviarFotoProfissional,
   listarCbos,
   obterProfissional,
@@ -13,6 +14,8 @@ import {
   type CorpoProfissional,
   type FichaProfissional,
 } from "@todasaude/api-client";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { esquecerToken } from "../sessao";
 import { SEM_PERMISSAO, urlDaApiPublica, useSessao } from "../acesso";
 import { AvisoSalvo, pausarSalvo } from "../aviso";
@@ -70,6 +73,8 @@ export default function EditarProfissional() {
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [fotoUrl, setFotoUrl] = useState<string | null>(null);
   const [removendo, setRemovendo] = useState(false);
+  const [senha, setSenha] = useState<string | null>(null);
+  const [emitindoSenha, setEmitindoSenha] = useState(false);
   const [salvo, setSalvo] = useState(false);
   const seguindo = useRef(false);
   const vivo = useRef(true);
@@ -154,6 +159,29 @@ export default function EditarProfissional() {
     }
   }
 
+  async function gerarSenha() {
+    if (sessao.estado !== "token" || seguindo.current) return;
+    seguindo.current = true;
+    setEmitindoSenha(true);
+    setErro(null);
+    setSenha(null);
+    try {
+      const resposta = await emitirSenhaTemporaria(urlDaApiPublica(), sessao.token, id);
+      if (!resposta.ok) {
+        if (resposta.status === 401) {
+          esquecerToken();
+          setErro("Sessão inválida.");
+        } else if (resposta.status === 403) setNegado(true);
+        else setErro(resposta.mensagem);
+        return;
+      }
+      setSenha(resposta.corpo.senhaTemporaria);
+    } finally {
+      setEmitindoSenha(false);
+      seguindo.current = false;
+    }
+  }
+
   async function salvar() {
     if (sessao.estado !== "token" || seguindo.current) return;
     seguindo.current = true;
@@ -199,6 +227,24 @@ export default function EditarProfissional() {
       <div className="person">
         <h1>{valor.nome}</h1>
       </div>
+      {situacao === "convite_pendente" ? (
+        <div className="mb-4 flex flex-col items-start gap-3">
+          <Button type="button" variant="outline" disabled={emitindoSenha} onClick={() => void gerarSenha()}>
+            {emitindoSenha ? "Gerando…" : "Gerar senha temporária"}
+          </Button>
+          {senha ? (
+            <Card className="max-w-lg border-primary/30 bg-primary/5 p-5" role="status">
+              <p className="text-sm font-medium text-foreground">Senha temporária gerada</p>
+              <p className="mt-3 rounded-lg border border-border bg-background px-4 py-3 font-mono text-lg tracking-wide">
+                {senha}
+              </p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Esta senha não aparece de novo. Entregue pessoalmente ao profissional, depois de conferir o documento com foto.
+              </p>
+            </Card>
+          ) : null}
+        </div>
+      ) : null}
       <div className="panel">
         {salvo ? <AvisoSalvo /> : null}
         <FormularioProfissional

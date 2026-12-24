@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 4
 Depende de: 3
 Toca: `packages/api-client/src/senha.ts`, `packages/api-client/src/profissionais.ts`, `packages/api-client/src/index.ts`, `apps/gestao/app/cadastros/profissionais/page.tsx`, `apps/gestao/app/cadastros/profissionais/pedidos-senha/page.tsx`, `apps/gestao/app/cadastros/profissionais/[id]/page.tsx`, `apps/gestao/app/(publico)/entrar/esqueci/formulario.tsx`, `apps/gestao/test/pedidos-senha.test.ts`
@@ -39,9 +39,9 @@ Fora: `cadastros/profissionais/novo/page.tsx` e `apps/gestao/test/clientes.test.
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 

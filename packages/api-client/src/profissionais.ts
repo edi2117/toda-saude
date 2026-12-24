@@ -81,7 +81,7 @@ export type Resposta<T> =
   | { ok: true; status: number; corpo: T }
   | { ok: false; status: number; mensagem: string };
 
-async function pedir<T>(
+export async function pedir<T>(
   base: string,
   caminho: string,
   token: string,
