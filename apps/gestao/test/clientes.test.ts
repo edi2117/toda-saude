@@ -116,10 +116,10 @@ const sessao = readFileSync("apps/gestao/app/cadastros/profissionais/sessao.ts",
 const entrarForm = readFileSync("apps/gestao/app/(publico)/entrar/formulario.tsx", "utf8");
 const textosPublico = readFileSync("apps/gestao/app/(publico)/textos.ts", "utf8");
 
-test("a tela da senha temporária do profissional mostra /entrar/esqueci e mantém o atendimento", () => {
+test("a tela da senha temporária do profissional aponta a estação e não manda para /entrar/esqueci", () => {
   assert.ok(profissionalNovo.includes("http://localhost:3012/entrar"));
-  assert.ok(profissionalNovo.includes("/entrar/esqueci"));
-  assert.ok(profissionalNovo.includes("Para definir a senha, abra /entrar/esqueci na gestão."));
+  assert.ok(!profissionalNovo.includes("/entrar/esqueci"));
+  assert.ok(profissionalNovo.includes("No primeiro acesso, a estação pede uma senha nova."));
 });
 
 test("o menu do gestor aponta para o próprio cliente sem Novo", () => {
