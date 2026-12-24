@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 4
 Depende de: 3
 Toca: `services/api/src/eu.ts`, `services/api/src/profissionais/profissionais.service.ts`, `services/api/src/profissionais/profissionais.controller.ts`, `services/api/test/pedidos-senha.test.ts`, `services/autenticacao/src/aplicacao/contas.ts`, `services/autenticacao/test/redefinir-gestao.spec.ts`
@@ -42,9 +42,9 @@ Fora: concluir o pedido em `PUT /atendimento/senha` (descartado na spec), telas,
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 

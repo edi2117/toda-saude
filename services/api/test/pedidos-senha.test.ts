@@ -44,6 +44,7 @@ const tokens = new Map<string, IdentidadeToken>();
 const chamadas: { porta: string; argumentos: unknown[] }[] = [];
 const logs: string[] = [];
 let aoDefinirSenha: ((sub: string, senha: string) => Promise<void>) | null = null;
+let aoLerAcoes: (() => Promise<string[]>) | null = null;
 
 const portas: PortasAutenticacao = {
   async verificarToken(token) {
@@ -79,7 +80,7 @@ const portas: PortasAutenticacao = {
   },
   async lerAcoesRequeridas(sub) {
     chamadas.push({ porta: "lerAcoesRequeridas", argumentos: [sub] });
-    return [];
+    return (await aoLerAcoes?.()) ?? [];
   },
 };
 
@@ -309,6 +310,7 @@ beforeEach(async () => {
   chamadas.length = 0;
   logs.length = 0;
   aoDefinirSenha = null;
+  aoLerAcoes = null;
 });
 
 function lerFonte(relativo: string): string {
@@ -1125,4 +1127,164 @@ test("C4: profissional e paciente recebem 403 nas três rotas, e sem token é 40
   }
   assert.equal((await linhaDoPedido(id)).situacao, "aberto");
   assert.deepEqual(daPorta("definirSenhaTemporaria"), []);
+});
+
+/** Um profissional com pedido já aprovado, e o `/eu` dele. */
+async function aprovadoComLogin() {
+  const pessoa = await criarProfissional(ladoA.clienteId);
+  const contaId = await contaDe(pessoa.usuarioId);
+  const token = `tok-${pessoa.usuarioId}`;
+  tokens.set(token, {
+    sub: contaId,
+    email: pessoa.email,
+    name: "Profissional de Teste",
+    papeis: ["medicina"],
+  });
+  const id = await abrirPedido(pessoa);
+  assert.equal((await decidir(id, "aprovar")).status, 200);
+  const entrar = async () => {
+    const resposta = await pedir("/eu", { token });
+    assert.equal(resposta.status, 200, JSON.stringify(resposta.json));
+    return resposta.json;
+  };
+  const conclusoes = async () =>
+    (await auditoriaDe(pessoa.profissionalId)).filter((item) => item.valor_novo === "concluido");
+  return { ...pessoa, id, contaId, entrar, conclusoes };
+}
+
+test("C3: com a senha temporária ainda pendente, entrar não conclui o pedido", async () => {
+  const pessoa = await aprovadoComLogin();
+  aoLerAcoes = async () => ["UPDATE_PASSWORD"];
+  await pessoa.entrar();
+  assert.deepEqual(
+    daPorta("lerAcoesRequeridas").map((item) => item.argumentos),
+    [[pessoa.contaId]],
+  );
+  const linha = await linhaDoPedido(pessoa.id);
+  assert.deepEqual([linha.situacao, linha.concluido_em], ["aprovado", null]);
+  assert.deepEqual(await pessoa.conclusoes(), []);
+});
+
+test("C3: entrar com a senha nova conclui o pedido uma vez, e a gestão vê a data", async () => {
+  const pessoa = await aprovadoComLogin();
+  aoLerAcoes = async () => ["UPDATE_PASSWORD"];
+  const antes = await pessoa.entrar();
+  aoLerAcoes = null;
+  assert.deepEqual(await pessoa.entrar(), antes);
+  await pessoa.entrar();
+
+  const linha = await linhaDoPedido(pessoa.id);
+  assert.equal(linha.situacao, "concluido");
+  assert.ok(linha.concluido_em);
+  assert.deepEqual(await pessoa.conclusoes(), [
+    {
+      autor_id: pessoa.usuarioId,
+      campo: "pedido_senha",
+      valor_anterior: "aprovado",
+      valor_novo: "concluido",
+    },
+  ]);
+  const [listado] = (await listar()).pedidos;
+  assert.equal(listado!.situacao, "concluido");
+  assert.equal(listado!.concluidoEm, linha.concluido_em.toISOString());
+
+  const outra = await decidir(pessoa.id, "aprovar");
+  assert.equal(outra.status, 409);
+  assert.deepEqual(outra.json, { mensagem: MENSAGEM_DECIDIDO });
+});
+
+test("C3: outra senha gerada enquanto o /eu lê a conta não é dada como concluída", async () => {
+  const pessoa = await aprovadoComLogin();
+  let outra = 0;
+  aoLerAcoes = async () => {
+    outra = (await decidir(pessoa.id, "aprovar")).status;
+    return [];
+  };
+  await pessoa.entrar();
+  assert.equal(outra, 200);
+  assert.equal((await linhaDoPedido(pessoa.id)).situacao, "aprovado");
+  assert.deepEqual(await pessoa.conclusoes(), []);
+  assert.deepEqual(logs, []);
+});
+
+test("C3: falha ao concluir não impede a entrada, e o próximo /eu conclui", async () => {
+  const pessoa = await aprovadoComLogin();
+  const aviso = JSON.stringify({ evento: "conclusao_pedido_senha", usuarioId: pessoa.usuarioId });
+  aoLerAcoes = async () => {
+    throw new Error("autenticação fora");
+  };
+  const comFalha = await pessoa.entrar();
+  assert.deepEqual(logs, [aviso]);
+  assert.equal((await linhaDoPedido(pessoa.id)).situacao, "aprovado");
+
+  // Falha do banco no meio da transação: a situação volta junto com a auditoria.
+  aoLerAcoes = null;
+  await pool.query(
+    `alter table auditoria add constraint falha_de_teste
+     check (valor_novo is distinct from 'concluido') not valid`,
+  );
+  try {
+    assert.deepEqual(await pessoa.entrar(), comFalha);
+  } finally {
+    await pool.query("alter table auditoria drop constraint falha_de_teste");
+  }
+  assert.deepEqual(logs, [aviso, aviso]);
+  assert.equal((await linhaDoPedido(pessoa.id)).situacao, "aprovado");
+
+  assert.deepEqual(await pessoa.entrar(), comFalha);
+  assert.equal((await linhaDoPedido(pessoa.id)).situacao, "concluido");
+  assert.equal((await pessoa.conclusoes()).length, 1);
+});
+
+function senhaDoConvite(profissionalId: string) {
+  return pedir(`/profissionais/${profissionalId}/senha-temporaria`, {
+    method: "POST",
+    token: "tok-gestor-a",
+  });
+}
+
+test("senha do convite: sai com no-store, e editar a ficha espera a troca terminar", async () => {
+  const pessoa = await criarProfissional(ladoA.clienteId, "convite_pendente");
+  const { chegou, soltar } = pararPorta();
+  const emissao = senhaDoConvite(pessoa.profissionalId);
+  await chegou;
+  const edicao = pedir(`/profissionais/${pessoa.profissionalId}`, {
+    method: "PATCH",
+    token: "tok-gestor-a",
+    corpo: dadosProfissional(pessoa.email),
+  });
+  try {
+    await esperarBloqueio();
+    assert.deepEqual(daPorta("atualizarLogin"), []);
+  } finally {
+    soltar();
+    await Promise.all([emissao, edicao]);
+  }
+  const resposta = await emissao;
+  assert.equal(resposta.status, 200);
+  assert.equal(resposta.headers.get("cache-control"), "no-store");
+  assert.deepEqual(
+    daPorta("definirSenhaTemporaria").map((item) => item.argumentos),
+    [[await contaDe(pessoa.usuarioId), resposta.json.senhaTemporaria]],
+  );
+  assert.equal((await edicao).status, 200, JSON.stringify((await edicao).json));
+  assert.equal(daPorta("atualizarLogin").length, 1);
+  assert.deepEqual(await auditoriaDe(pessoa.profissionalId), [
+    { autor_id: ladoA.gestorId, campo: "senha_temporaria", valor_anterior: null, valor_novo: null },
+  ]);
+});
+
+test("senha do convite: falha na autenticação é 502, sem auditoria e sem prender a ficha", async () => {
+  const pessoa = await criarProfissional(ladoA.clienteId, "convite_pendente");
+  aoDefinirSenha = async () => {
+    throw new Error("autenticação fora");
+  };
+  const falha = await senhaDoConvite(pessoa.profissionalId);
+  assert.equal(falha.status, 502);
+  assert.deepEqual(falha.json, { mensagem: "Não foi possível atualizar o login." });
+  assert.deepEqual(await auditoriaDe(pessoa.profissionalId), []);
+
+  aoDefinirSenha = null;
+  assert.equal((await senhaDoConvite(pessoa.profissionalId)).status, 200);
+  assert.equal((await auditoriaDe(pessoa.profissionalId)).length, 1);
 });

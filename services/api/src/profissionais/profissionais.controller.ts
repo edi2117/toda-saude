@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpException,
@@ -168,6 +169,7 @@ export class ProfissionaisController {
 
   @Post("profissionais/:id/senha-temporaria")
   @HttpCode(200)
+  @Header("Cache-Control", "no-store")
   senha(
     @Req() pedido: PedidoProfissional,
     @Param("id") id: string,

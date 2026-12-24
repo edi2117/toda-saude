@@ -135,17 +135,36 @@ test("POST /v1/senha/redefinir recusa conta gestao_unidade com 401 e preserva se
   expect(await entrar(deps, "gestor1", "NovaSenhaValida1")).toBeNull();
 });
 
-test("POST /v1/senha/redefinir com profissional em senha temporária grava senha nova e limpa marca", async () => {
+test.each(["medicina", "enfermagem", "odontologia", "apoio", "profissional"])(
+  "POST /v1/senha/redefinir recusa papel %s com 401 e preserva a senha temporária",
+  async (papel) => {
+    const { deps, contas, sessoesCtrl } = criarAmbiente([
+      criarConta({ id: "c-prof", login: "prof1", papel, senhaHash: "hash-TempProf1", senhaTemporaria: true }),
+    ]);
+
+    const erro = await esperarHttpException(() =>
+      sessoesCtrl.redefinir({ login: "prof1", senha: "SenhaProfNova1" }),
+    );
+
+    expect(erro.getStatus()).toBe(401);
+    expect(erro.getResponse()).toEqual({ mensagem: "Login ou senha não conferem." });
+    expect(contas.get("prof1")?.senhaTemporaria).toBe(true);
+    expect(await entrar(deps, "prof1", "TempProf1")).not.toBeNull();
+    expect(await entrar(deps, "prof1", "SenhaProfNova1")).toBeNull();
+  },
+);
+
+test("POST /v1/senha/redefinir com paciente em senha temporária grava senha nova e limpa marca", async () => {
   const { deps, contas, sessoesCtrl } = criarAmbiente([
-    criarConta({ id: "c-prof", login: "prof1", papel: "profissional", senhaHash: "hash-TempProf1", senhaTemporaria: true }),
+    criarConta({ id: "c-pac", login: "pac1", papel: "cidadao", senhaHash: "hash-TempPac1", senhaTemporaria: true }),
   ]);
 
-  const res = await sessoesCtrl.redefinir({ login: "prof1", senha: "SenhaProfNova1" });
+  const res = await sessoesCtrl.redefinir({ login: "pac1", senha: "SenhaPacNova1" });
 
   expect(res).toEqual({ ok: true });
-  expect(contas.get("prof1")?.senhaTemporaria).toBe(false);
-  expect(await entrar(deps, "prof1", "SenhaProfNova1")).not.toBeNull();
-  expect(await entrar(deps, "prof1", "TempProf1")).toBeNull();
+  expect(contas.get("pac1")?.senhaTemporaria).toBe(false);
+  expect(await entrar(deps, "pac1", "SenhaPacNova1")).not.toBeNull();
+  expect(await entrar(deps, "pac1", "TempPac1")).toBeNull();
 });
 
 test("PUT /v1/contas/:id/senha com temporaria=false e mesma senha temporária responde 400 senha_repetida sem apagar sessões", async () => {

@@ -90,7 +90,8 @@ export async function redefinirPeloLogin(
 ): Promise<boolean> {
   const conta = await deps.repositorioContas.porLogin(login.trim().toLowerCase());
   if (!conta) return false;
-  if (conta.papel === "gestao" || conta.papel === "gestao_unidade") return false;
+  // Só o paciente redefine por aqui. `papel` é texto livre: papel novo ou desconhecido também é recusado.
+  if (conta.papel !== "cidadao") return false;
   await definirSenha(deps, conta.id, senha, false);
   return true;
 }
