@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `apps/atendimento/tsconfig.json`, `apps/atendimento/app/layout.tsx`, `apps/atendimento/app/globals.css`, `apps/atendimento/app/textos.ts`, `apps/atendimento/app/sessao.ts`, `apps/atendimento/app/credencial.ts`
@@ -57,9 +57,9 @@ Worktree nova não traz `node_modules`: rode antes `pnpm install --frozen-lockfi
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 
