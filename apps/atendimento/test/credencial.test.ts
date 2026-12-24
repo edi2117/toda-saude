@@ -420,6 +420,59 @@ test("entrarComSenha: falha ao revogar o token anterior não desfaz o login", as
   assert.equal(sessao.lerToken(), "novo");
 });
 
+function storageRecusa(chaveRecusada) {
+  globalThis.sessionStorage.setItem = (chave, valor) => {
+    if (chave === chaveRecusada) throw new DOMException("cheio", "QuotaExceededError");
+    guardado.set(chave, valor);
+  };
+}
+
+for (const [nome, chave] of [["o token", "CHAVE_TOKEN"], ["o usuário", "CHAVE_USUARIO"]]) {
+  test(`entrarComSenha: storage que recusa ${nome} revoga a sessão nova e não guarda nada`, async () => {
+    storageRecusa(sessao[chave]);
+    roteiro = [[LOGIN, loginOk()], [VALIDAR, validarOk()], [EU, euOk()], [REVOGAR, json(200)]];
+    assert.deepEqual(await credencial.entrarComSenha("ana", "segredo-1"), {
+      tipo: "erro",
+      mensagem: SERVICO,
+      revogacaoPendente: false,
+    });
+    assert.equal(chamadas[3].autorizacao, "Bearer novo");
+    storageVazio();
+  });
+}
+
+test("entrarComSenha: storage que recusa o token novo mantém a sessão anterior", async () => {
+  comSessao("antigo");
+  storageRecusa(sessao.CHAVE_TOKEN);
+  roteiro = [[LOGIN, loginOk()], [VALIDAR, validarOk()], [EU, euOk()], [REVOGAR, json(200)]];
+  assert.equal((await credencial.entrarComSenha("ana", "segredo-1")).tipo, "erro");
+  assert.equal(chamadas[3].autorizacao, "Bearer novo");
+  sessaoMantida("antigo");
+});
+
+test("entrarComSenha: storage que falha depois de trocar o token revoga a sessão nova e a anterior", async () => {
+  comSessao("antigo");
+  storageRecusa(sessao.CHAVE_USUARIO);
+  roteiro = [
+    [LOGIN, loginOk()],
+    [VALIDAR, validarOk()],
+    [EU, euOk()],
+    [REVOGAR, rede()],
+    [REVOGAR, rede()],
+    [REVOGAR, json(200)],
+  ];
+  assert.deepEqual(await credencial.entrarComSenha("ana", "segredo-1"), {
+    tipo: "erro",
+    mensagem: SERVICO,
+    revogacaoPendente: true,
+  });
+  assert.deepEqual(
+    chamadas.slice(3).map((c) => c.autorizacao),
+    ["Bearer novo", "Bearer novo", "Bearer antigo"],
+  );
+  storageVazio();
+});
+
 for (const [nome, resposta, mensagem] of [
   ["401", () => json(401), "Login ou senha não conferem."],
   ["503", () => json(503), SERVICO],

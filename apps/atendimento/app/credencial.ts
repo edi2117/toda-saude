@@ -99,13 +99,22 @@ export async function entrarComSenha(login: string, senha: string): Promise<Resu
   }
 
   const anterior = lerToken();
-  guardarSessao(token, {
-    nome: campoTexto(resposta.corpo, "nome") ?? "",
-    email: campoTexto(resposta.corpo, "email") ?? "",
-    papel: decisao.papel,
-    situacao: decisao.situacao,
-    primeiraSenha: decisao.tipo === "primeira-senha",
-  });
+  try {
+    guardarSessao(token, {
+      nome: campoTexto(resposta.corpo, "nome") ?? "",
+      email: campoTexto(resposta.corpo, "email") ?? "",
+      papel: decisao.papel,
+      situacao: decisao.situacao,
+      primeiraSenha: decisao.tipo === "primeira-senha",
+    });
+  } catch {
+    // Storage bloqueado ou cheio: sem onde guardar, nenhuma sessão pode ficar viva no servidor.
+    const substituiuAnterior = lerToken() === token;
+    esquecerSessao(token);
+    let confirmado = await revogar(token);
+    if (anterior && substituiuAnterior) confirmado = (await revogar(anterior)) && confirmado;
+    return { tipo: "erro", mensagem: entrar.erroServico, revogacaoPendente: !confirmado };
+  }
   if (anterior && anterior !== token) await revogar(anterior);
   return { tipo: decisao.tipo };
 }
