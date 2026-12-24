@@ -35,6 +35,7 @@ services:
       S3_SECRET_KEY: todasaude-minio
       AUTENTICACAO_URL: http://autenticacao:4020
       AUTENTICACAO_CHAVE: todasaude-dev
+      API_TRUST_PROXY: "0"
     volumes:
       - ../../:/repo
     ports:

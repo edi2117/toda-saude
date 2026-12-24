@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { portasDaAutenticacao } from "./auth/autenticacao.ts";
 import { AppModule } from "./app.module.ts";
@@ -10,8 +11,10 @@ import { minioDaUnidade } from "./unidades/minio.ts";
 import { ligarCors } from "./cors.ts";
 import { criarPool } from "./db/pool.ts";
 import { migrar } from "./db/migrate.ts";
+import { lerTrustProxy } from "./origem.ts";
 
 async function bootstrap() {
+  const trustProxy = lerTrustProxy(process.env.API_TRUST_PROXY);
   const pool = criarPool();
   try {
     await migrar(pool);
@@ -26,6 +29,8 @@ async function bootstrap() {
         arquivosCliente: minioDoCliente(),
       }),
     );
+    app.getHttpAdapter().getInstance().set("trust proxy", trustProxy);
+    Logger.log(`trust proxy = ${trustProxy}`, "Bootstrap");
     ligarCors(app);
     await app.listen(Number(process.env.PORT ?? 4010), "0.0.0.0");
   } catch (erro) {

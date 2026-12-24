@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `services/api/db/011_pedido_senha.sql`, `services/api/db/011_pedido_senha.down.sql`, `services/api/src/origem.ts`, `services/api/src/main.ts`, `services/api/docker-compose.yml`, `services/api/src/auth/autenticacao.ts`, `services/api/test/pedidos-senha.test.ts`
@@ -42,9 +42,9 @@ Fora: serviço, controller e rotas de pedido; `eu.ts`; `services/autenticacao`; 
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 

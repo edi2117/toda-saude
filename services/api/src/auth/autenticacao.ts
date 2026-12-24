@@ -84,6 +84,7 @@ export function portasDaAutenticacao(env: NodeJS.ProcessEnv = process.env): Port
             "x-chave-interna": chave,
           },
           body: JSON.stringify({ senha, temporaria: false }),
+          signal: AbortSignal.timeout(10_000),
         });
       } catch {
         throw new ErroHttp(502, "Não foi possível atualizar a senha.");
@@ -140,13 +141,17 @@ function admin(conta: ContaRemota): UsuarioAdmin {
 async function pedir<T>(url: string, init: RequestInit): Promise<T | null> {
   let resposta: Response;
   try {
-    resposta = await fetch(url, init);
+    resposta = await fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
   } catch {
     throw new ErroHttp(502, "Não foi possível confirmar o login.");
   }
   if (resposta.status === 401 || resposta.status === 404) return null;
   if (!resposta.ok) throw new ErroHttp(502, "Não foi possível confirmar o login.");
-  return (await resposta.json()) as T;
+  try {
+    return (await resposta.json()) as T;
+  } catch {
+    throw new ErroHttp(502, "Não foi possível confirmar o login.");
+  }
 }
 
 async function enviar<T>(url: string, method: string, chave: string, corpo: unknown): Promise<T | null> {
@@ -159,6 +164,7 @@ async function enviar<T>(url: string, method: string, chave: string, corpo: unkn
         "x-chave-interna": chave,
       },
       body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      signal: AbortSignal.timeout(10_000),
     });
   } catch {
     throw new ErroHttp(502, "Não foi possível criar o login.");
@@ -171,6 +177,11 @@ async function enviar<T>(url: string, method: string, chave: string, corpo: unkn
   if (resposta.status === 404) throw new ErroHttp(404, "Conta não encontrada.");
   if (!resposta.ok) throw new ErroHttp(502, "Não foi possível criar o login.");
   if (resposta.status === 204) return null;
-  const texto = await resposta.text();
+  let texto: string;
+  try {
+    texto = await resposta.text();
+  } catch {
+    throw new ErroHttp(502, "Não foi possível criar o login.");
+  }
   return texto ? (JSON.parse(texto) as T) : null;
 }
