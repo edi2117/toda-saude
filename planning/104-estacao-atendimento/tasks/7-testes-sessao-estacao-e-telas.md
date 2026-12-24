@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 3
 Depende de: 2, 3, 4, 5, 6
 Toca: `apps/atendimento/test/sessao.test.ts`, `apps/atendimento/test/estacao.test.ts`, `apps/atendimento/test/telas.test.ts`, `apps/atendimento/app/`
@@ -41,9 +41,9 @@ Worktree nova não traz `node_modules`: rode antes `pnpm install --frozen-lockfi
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 

@@ -1,0 +1,83 @@
+// @ts-nocheck — o runner exige o sufixo .ts; o tsconfig deste app não liga allowImportingTsExtensions.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { entrar, estacao, home, primeiraSenha } from "../app/textos.ts";
+
+const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../app");
+const ler = (arquivo) => readFileSync(path.join(app, arquivo), "utf8");
+
+/** Devolve o texto de cada chamada `fetch(...)`, do nome até o parêntese que a fecha. */
+function chamadasDeFetch(fonte) {
+  return [...fonte.matchAll(/\bfetch\(/g)].map(({ index }) => {
+    let abertos = 0;
+    for (let fim = index + "fetch".length; fim < fonte.length; fim += 1) {
+      if (fonte[fim] === "(") abertos += 1;
+      if (fonte[fim] === ")") abertos -= 1;
+      if (abertos === 0) return fonte.slice(index, fim + 1);
+    }
+    throw new Error("fetch( sem fechamento");
+  });
+}
+
+test("a estação de demonstração não toca rede, storage nem credencial", () => {
+  for (const arquivo of ["estacao/demo.ts", "estacao/estacao-view.tsx"]) {
+    const fonte = ler(arquivo);
+    for (const proibido of ["fetch(", "localStorage", "sessionStorage", "indexedDB", "credencial"]) {
+      assert.ok(!fonte.includes(proibido), `${arquivo} contém ${proibido}`);
+    }
+    assert.doesNotMatch(fonte, /^import (?!type\b)[^;]*from "[./]*sessao/m, arquivo);
+  }
+});
+
+test("sessao.ts não importa nenhum módulo", () => {
+  assert.doesNotMatch(ler("sessao.ts"), /^import /m);
+});
+
+test("a estação reconsulta a sessão ao voltar o foco, no máximo a cada 60 s", () => {
+  const fonte = ler("estacao/page.tsx");
+  assert.ok(fonte.includes('addEventListener("visibilitychange"'));
+  assert.ok(fonte.includes('removeEventListener("visibilitychange"'));
+  assert.ok(fonte.includes("60_000"));
+});
+
+test("nenhum arquivo do app aponta para esqueci-senha até o #40 criar a rota", () => {
+  const arquivos = readdirSync(app, { recursive: true, withFileTypes: true }).filter((item) =>
+    item.isFile(),
+  );
+  assert.ok(arquivos.length > 0);
+  for (const { parentPath, name } of arquivos) {
+    const caminho = path.join(parentPath, name);
+    assert.ok(!caminho.includes("esqueci-senha"), caminho);
+    assert.ok(!readFileSync(caminho, "utf8").includes("esqueci-senha"), caminho);
+  }
+});
+
+test("a homepage troca o botão pela sessão e nunca revoga nem apaga", () => {
+  const fonte = ler("page.tsx");
+  assert.ok(fonte.includes("home.entrar"));
+  assert.ok(fonte.includes("home.abrir"));
+  assert.ok(!fonte.includes("revogar"));
+  assert.ok(!fonte.includes("esquecerSessao"));
+});
+
+test("as telas usam as frases exatas dos critérios de aceite", () => {
+  assert.equal(home.h1, "Estação de Atendimento da UBS");
+  assert.equal(entrar.erroPerfil, "Esta entrada é só para profissionais ativos da equipe.");
+  assert.equal(primeiraSenha.concluido, "Senha atualizada. Entre de novo com ela.");
+  assert.equal(estacao.demoTitulo, "Modo demonstração clínica");
+});
+
+test("credencial.ts revoga com DELETE e põe prazo em cada fetch", () => {
+  const chamadas = chamadasDeFetch(ler("credencial.ts"));
+  assert.ok(chamadas.length > 0);
+  for (const chamada of chamadas) assert.ok(chamada.includes("AbortSignal.timeout("), chamada);
+  assert.ok(
+    chamadas.some(
+      (chamada) =>
+        chamada.includes("/v1/sessoes/atual") && chamada.includes('method: "DELETE"'),
+    ),
+  );
+});
