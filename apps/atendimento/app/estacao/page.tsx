@@ -10,6 +10,7 @@ import {
   lerUsuario,
   type UsuarioAtendimento,
 } from "../sessao";
+import { useRecarregarAoVoltar } from "../recarregar-ao-voltar";
 import { estacao } from "../textos";
 import { EstacaoView } from "./estacao-view";
 
@@ -94,14 +95,7 @@ export default function Estacao() {
     return () => document.removeEventListener("visibilitychange", aoMudarVisibilidade);
   }, [estado]);
 
-  useEffect(() => {
-    // "Voltar" pode restaurar a página congelada, ainda em "Saindo…"; recarregar passa pela guarda de novo.
-    function aoRestaurar(evento: PageTransitionEvent) {
-      if (evento.persisted) window.location.reload();
-    }
-    window.addEventListener("pageshow", aoRestaurar);
-    return () => window.removeEventListener("pageshow", aoRestaurar);
-  }, []);
+  useRecarregarAoVoltar();
 
   function tentarDeNovo() {
     setEstado("carregando");

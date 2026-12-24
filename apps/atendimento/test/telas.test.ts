@@ -72,6 +72,15 @@ test("um envio do formulário de /entrar descarta a consulta da sessão antiga",
   assert.ok(guarda < fonte.indexOf('window.location.assign("/estacao")'));
 });
 
+test("as telas que mostram Saindo… recarregam quando o navegador as restaura", () => {
+  const gancho = ler("recarregar-ao-voltar.ts");
+  assert.ok(gancho.includes('addEventListener("pageshow"'));
+  assert.ok(gancho.includes("evento.persisted"));
+  for (const arquivo of ["estacao/page.tsx", "entrar/primeira-senha/page.tsx"]) {
+    assert.ok(ler(arquivo).includes("useRecarregarAoVoltar();"), arquivo);
+  }
+});
+
 test("as telas usam as frases exatas dos critérios de aceite", () => {
   assert.equal(home.h1, "Estação de Atendimento da UBS");
   assert.equal(entrar.erroPerfil, "Esta entrada é só para profissionais ativos da equipe.");

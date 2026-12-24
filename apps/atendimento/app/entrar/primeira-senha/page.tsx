@@ -7,6 +7,7 @@ import {
   sairDaEstacao,
   trocarPrimeiraSenha,
 } from "../../credencial";
+import { useRecarregarAoVoltar } from "../../recarregar-ao-voltar";
 import { esquecerSessao, estadoGuardado, lerToken, lerUsuario } from "../../sessao";
 import { entrar, estacao, primeiraSenha } from "../../textos";
 import { Cartao } from "../cartao";
@@ -23,6 +24,8 @@ export default function PrimeiraSenha() {
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [saindo, setSaindo] = useState(false);
+
+  useRecarregarAoVoltar();
 
   useEffect(() => {
     let ativo = true;
