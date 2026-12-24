@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { ErroHttp } from "../auth/erro.ts";
 import {
   type AtorGestao,
@@ -357,24 +357,39 @@ export async function emitirSenhaTemporaria(
   deps: Dependencias,
 ): Promise<{ senhaTemporaria: string }> {
   const ator = pedido.ator ?? (await exigirGestaoLocal(pedido.autorizacao, deps));
-  const valores: unknown[] = [pedido.id];
-  const escopo = escopoDoCliente(ator, "p", valores);
-  const where = escopo ? `p.id = $1 and ${escopo}` : "p.id = $1";
-  const linhas = await deps.pool.query<Linha>(`${FICHA} where ${where}`, valores);
-  const linha = linhas.rows[0];
-  if (!linha) throw new ErroHttp(404, "Profissional não encontrado.");
-  if (linha.situacao !== "convite_pendente") {
-    throw new ErroHttp(409, "A senha já foi definida.");
-  }
-  const senha = senhaTemporaria();
+  const cliente = await deps.pool.connect();
   try {
-    await deps.portas.definirSenhaTemporaria(linha.conta_id, senha);
+    await cliente.query("begin");
+    const valores: unknown[] = [pedido.id];
+    const escopo = escopoDoCliente(ator, "p", valores);
+    const where = escopo ? `p.id = $1 and ${escopo}` : "p.id = $1";
+    // Sem a trava, salvar a ficha ao mesmo tempo regravaria a conta com a senha anterior.
+    const linhas = await cliente.query<Linha>(`${FICHA} where ${where} for update of p, u`, valores);
+    const linha = linhas.rows[0];
+    if (!linha) throw new ErroHttp(404, "Profissional não encontrado.");
+    if (linha.situacao !== "convite_pendente") {
+      throw new ErroHttp(409, "A senha já foi definida.");
+    }
+    const senha = senhaTemporaria();
+    try {
+      await deps.portas.definirSenhaTemporaria(linha.conta_id, senha);
+    } catch (erro) {
+      if (erro instanceof ErroHttp) throw erro;
+      throw new ErroHttp(502, "Não foi possível atualizar o login.");
+    }
+    await gravarAuditoria(cliente, ator.usuarioId, linha.id, "senha_temporaria", null, null);
+    await cliente.query("commit");
+    return { senhaTemporaria: senha };
   } catch (erro) {
-    if (erro instanceof ErroHttp) throw erro;
-    throw new ErroHttp(502, "Não foi possível atualizar o login.");
+    try {
+      await cliente.query("rollback");
+    } catch {
+      // a transação já foi desfeita ou nem chegou a abrir
+    }
+    throw erro;
+  } finally {
+    cliente.release();
   }
-  await gravarAuditoria(deps.pool, ator.usuarioId, linha.id, "senha_temporaria", null, null);
-  return { senhaTemporaria: senha };
 }
 
 function resumoDe(linha: Linha): Resumo {
@@ -468,7 +483,7 @@ function mensagemDaRestricao(nome: string | undefined): string | undefined {
 }
 
 export async function gravarAuditoria(
-  pool: Pool,
+  pool: Pool | PoolClient,
   autorId: string,
   fichaId: string,
   campo: string,
