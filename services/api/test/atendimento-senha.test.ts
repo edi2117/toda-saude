@@ -329,6 +329,27 @@ function embrulharPool(trocas: { query?: unknown; connect?: unknown }): Pool {
   } as unknown as Pool;
 }
 
+/** Conexões reais, menos na consulta que casa com `alvoSql`, que falha com `erro`. */
+function poolComFalhaEm(alvoSql: RegExp, erro: Error): Pool {
+  return embrulharPool({
+    async connect() {
+      const cliente = await pool.connect();
+      return new Proxy(cliente, {
+        get(alvo, chave) {
+          if (chave === "query") {
+            return (...args: unknown[]) =>
+              alvoSql.test(String(args[0]))
+                ? Promise.reject(erro)
+                : (alvo.query as (...a: unknown[]) => unknown)(...args);
+          }
+          const valor = Reflect.get(alvo, chave) as unknown;
+          return typeof valor === "function" ? valor.bind(alvo) : valor;
+        },
+      }) as PoolClient;
+    },
+  });
+}
+
 async function validar(portas: PortasAutenticacao) {
   const resposta: { status: number; corpo: unknown } = { status: 0, corpo: null };
   await new ValidarController(pool, portas).validar("Bearer t", {
@@ -700,6 +721,43 @@ test("CA3: falha na auditoria trocar-senha mantém 200 e loga a conta, sem a sen
 
   assert.deepEqual(linhas, [`Falha ao gravar auditoria trocar-senha conta_id=${prof.sub}`]);
   assert.deepEqual(await lerAuditoria(prof.usuarioId), []);
+});
+
+test("CA3: falha antes do envio loga etapa, conta e código, sem a senha nem a mensagem do erro", async (t) => {
+  const erroDoBanco = Object.assign(new Error("detalhe com dado da ficha"), { code: "53300" });
+  const falhar = () => Promise.reject(erroDoBanco);
+  const contaIndisponivel = async () => {
+    throw new ErroHttp(503, "Não foi possível confirmar o login.");
+  };
+  const casos: Array<[string, Pool, (() => Promise<UsuarioAdmin>) | undefined, string]> = [
+    ["leitura do usuário", embrulharPool({ query: falhar }), undefined, "53300"],
+    ["conexão", embrulharPool({ connect: falhar }), undefined, "53300"],
+    ["transação", poolComFalhaEm(/^begin/, erroDoBanco), undefined, "53300"],
+    ["leitura da conta", pool, contaIndisponivel, "503"],
+  ];
+  for (const [etapa, poolDoCaso, conta, codigo] of casos) {
+    await t.test(etapa, async () => {
+      const prof = await criarProfissional("ativo");
+      const linhas: string[] = [];
+      const anotar = (mensagem: unknown) => {
+        linhas.push(String(mensagem));
+      };
+      Logger.overrideLogger({ log: anotar, warn: anotar, error: anotar });
+      try {
+        const ctrl = new AtendimentoSenhaController(poolDoCaso, portasDe(prof, conta).portas);
+        await esperarRecusa(
+          () => ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }),
+          409,
+          SALVAR_DEPOIS,
+        );
+      } finally {
+        Logger.overrideLogger(true);
+      }
+      assert.deepEqual(linhas, [
+        `Troca de senha não iniciada etapa=${etapa} conta_id=${prof.sub} codigo=${codigo}`,
+      ]);
+    });
+  }
 });
 
 test("CA4: validar aceita profissional com papel odontologia", async () => {

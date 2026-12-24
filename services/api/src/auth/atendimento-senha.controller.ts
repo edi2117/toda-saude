@@ -49,7 +49,7 @@ export class AtendimentoSenhaController {
       }
 
       const conta = await lerContaAutenticacao(identidade.sub, this.portas, 5_000).catch(
-        recusarLeitura,
+        (erro: unknown) => recusarLeitura(erro, identidade.sub),
       );
       const papeis = conta.papeis ?? [];
       if (!papeis.some((papel) => PAPEIS_CLINICOS.has(papel))) {
@@ -115,8 +115,8 @@ export class AtendimentoSenhaController {
         situacao: string;
       }>("select id, perfil, situacao from usuario where conta_id = $1", [contaId]);
       return linha.rows[0];
-    } catch {
-      throw naoFoiPossivelSalvar();
+    } catch (erro) {
+      throw naoFoiPossivelSalvar("leitura do usuário", contaId, erro);
     }
   }
 
@@ -125,8 +125,8 @@ export class AtendimentoSenhaController {
     let cliente: PoolClient;
     try {
       cliente = await this.pool.connect();
-    } catch {
-      throw naoFoiPossivelSalvar();
+    } catch (erro) {
+      throw naoFoiPossivelSalvar("conexão", troca.contaId, erro);
     }
 
     let incerto = false;
@@ -150,7 +150,9 @@ export class AtendimentoSenhaController {
         throw new ErroHttp(403, "Esta conta está inativa.");
       }
 
-      const conta = await lerContaAutenticacao(troca.contaId, portas, 5_000).catch(recusarLeitura);
+      const conta = await lerContaAutenticacao(troca.contaId, portas, 5_000).catch(
+        (erro: unknown) => recusarLeitura(erro, troca.contaId),
+      );
       if (conta.senhaTemporaria !== true) {
         throw new ErroHttp(403, "A senha desta conta já foi trocada.");
       }
@@ -192,7 +194,7 @@ export class AtendimentoSenhaController {
           "Esta conta está sendo atualizada. Tente de novo em instantes.",
         );
       }
-      throw naoFoiPossivelSalvar();
+      throw naoFoiPossivelSalvar("transação", troca.contaId, erro);
     } finally {
       cliente.off("error", aoCairConexao);
       cliente.release(descartar);
@@ -257,12 +259,17 @@ function temSenhaDefinitiva(portas: PortasAutenticacao): portas is PortasComSenh
   return typeof portas.definirSenhaDefinitiva === "function";
 }
 
-function naoFoiPossivelSalvar(): ErroHttp {
+/** Loga a etapa e só o código do erro: a mensagem do banco pode trazer dado da ficha. */
+function naoFoiPossivelSalvar(etapa: string, contaId: string, erro: unknown): ErroHttp {
+  const codigo = lerErroHttp(erro)?.status ?? (erro as { code?: unknown } | null)?.code;
+  logger.error(
+    `Troca de senha não iniciada etapa=${etapa} conta_id=${contaId} codigo=${String(codigo ?? "sem código")}`,
+  );
   return new ErroHttp(409, "Não foi possível salvar agora. Tente de novo em instantes.");
 }
 
-function recusarLeitura(erro: unknown): never {
+function recusarLeitura(erro: unknown, contaId: string): never {
   const http = lerErroHttp(erro);
   if (http && http.status < 500) throw erro;
-  throw naoFoiPossivelSalvar();
+  throw naoFoiPossivelSalvar("leitura da conta", contaId, erro);
 }
