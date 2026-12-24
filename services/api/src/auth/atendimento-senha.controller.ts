@@ -131,9 +131,11 @@ export class AtendimentoSenhaController {
 
     let incerto = false;
     let descartar = false;
+    let quedaDaConexao: unknown;
     // Sem ouvinte, a queda da conexão durante a espera pela autenticação derruba o processo.
-    const aoCairConexao = () => {
+    const aoCairConexao = (erro: unknown) => {
       descartar = true;
+      quedaDaConexao = erro;
     };
     cliente.on("error", aoCairConexao);
 
@@ -159,6 +161,11 @@ export class AtendimentoSenhaController {
 
       if (situacao === "convite_pendente") {
         await this.concluirConvite(cliente, troca.usuarioId);
+      }
+
+      // Sem conexão não há lock: outra troca da mesma conta pode estar em curso.
+      if (descartar) {
+        throw naoFoiPossivelSalvar("conexão", troca.contaId, quedaDaConexao);
       }
 
       try {

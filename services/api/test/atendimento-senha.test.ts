@@ -2,6 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -672,6 +673,41 @@ test("CA3: erro de SQL dentro da transação responde 409, desfaz tudo e devolve
       assert.deepEqual(await lerAuditoria(prof.usuarioId), []);
     });
   }
+});
+
+test("CA3: conexão que cai na releitura da conta responde 409 sem enviar a senha", async () => {
+  const prof = await criarProfissional("ativo");
+  let conexao: PoolClient | undefined;
+  const poolObservado = embrulharPool({
+    async connect() {
+      conexao = await pool.connect();
+      return conexao;
+    },
+  });
+  let leituras = 0;
+  const fake = portasDe(prof, async () => {
+    leituras += 1;
+    if (leituras === 2) {
+      assert.ok(conexao);
+      const { rows } = await conexao.query<{ pid: number }>("select pg_backend_pid() as pid");
+      const queda = once(conexao, "error");
+      await pool.query("select pg_terminate_backend($1)", [rows[0]?.pid]);
+      await comPrazo(queda, "queda da conexão");
+    }
+    return contaDe(prof, ["medicina"]);
+  });
+
+  const ctrl = new AtendimentoSenhaController(poolObservado, fake.portas);
+  await esperarRecusa(
+    () => ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }),
+    409,
+    SALVAR_DEPOIS,
+  );
+
+  assert.equal(leituras, 2);
+  assert.deepEqual(fake.senhasEnviadas, []);
+  assert.equal(await lerSituacao(prof.usuarioId), "ativo");
+  assert.deepEqual(await lerAuditoria(prof.usuarioId), []);
 });
 
 test("CA3: conta bloqueada entre a primeira leitura e o lock não troca a senha", async () => {
