@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 3
 Depende de: 2
 Toca: `services/api/src/senha/pedidos.service.ts`, `services/api/src/senha/pedidos.controller.ts`, `services/api/test/pedidos-senha.test.ts`, `services/api/test/clientes-isolamento.test.ts`

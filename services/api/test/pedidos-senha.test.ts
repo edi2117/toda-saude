@@ -18,8 +18,14 @@ import { migrar, registrada } from "../src/db/migrate.ts";
 import { criarPool } from "../src/db/pool.ts";
 import { lerTrustProxy, normalizarOrigem } from "../src/origem.ts";
 import {
+  MENSAGEM_DECIDIDO,
+  MENSAGEM_DOCUMENTO,
+  MENSAGEM_FECHAR_INCERTO,
+  MENSAGEM_INCERTA,
   MENSAGEM_LIMITE,
+  MENSAGEM_NAO_ENCONTRADO,
   MENSAGEM_PEDIDO,
+  MENSAGEM_SEM_CONFERENCIA,
   MENSAGEM_SEM_EMAIL,
   pedirNovaSenha,
 } from "../src/senha/pedidos.service.ts";
@@ -37,6 +43,7 @@ let saidaCompilada = "";
 const tokens = new Map<string, IdentidadeToken>();
 const chamadas: { porta: string; argumentos: unknown[] }[] = [];
 const logs: string[] = [];
+let aoDefinirSenha: ((sub: string, senha: string) => Promise<void>) | null = null;
 
 const portas: PortasAutenticacao = {
   async verificarToken(token) {
@@ -65,6 +72,7 @@ const portas: PortasAutenticacao = {
   },
   async definirSenhaTemporaria(sub, senha) {
     chamadas.push({ porta: "definirSenhaTemporaria", argumentos: [sub, senha] });
+    await aoDefinirSenha?.(sub, senha);
   },
   async definirSenhaDefinitiva(sub, senha) {
     chamadas.push({ porta: "definirSenhaDefinitiva", argumentos: [sub, senha] });
@@ -145,6 +153,40 @@ async function criarUsuarioLocal(
   return { id, contaId, email };
 }
 
+function dadosProfissional(email: string) {
+  return {
+    nome: "Profissional de Teste",
+    email,
+    cbo: "225130",
+    numeroConselho: String(10000 + seqCpf),
+    ufConselho: "SP",
+    unidade: "UBS Centro",
+    equipe: "Equipe 1",
+    microarea: "01",
+    cpf: gerarCpf(),
+    cns: "",
+    nascimento: "1990-01-15",
+    sexo: "feminino",
+    cor: "branca",
+    etnia: "",
+    naturalidade: "São Paulo",
+    nacionalidade: "Brasil",
+    escolaridade: "superior_completo",
+    telefone: "11999999999",
+    cep: "01310100",
+    logradouro: "Rua A",
+    numero: "10",
+    complemento: "",
+    bairro: "Centro",
+    municipio: "São Paulo",
+    uf: "SP",
+    cnes: "",
+    cnpj: "",
+    tipoVinculo: "",
+    cargaHoraria: null,
+  };
+}
+
 async function criarProfissional(
   clienteId: string,
   situacao: "ativo" | "convite_pendente" | "bloqueado" = "ativo",
@@ -152,38 +194,7 @@ async function criarProfissional(
   const email = `prof.${randomUUID()}@teste.local`;
   const criado = await pedir("/profissionais", {
     token: "tok-admin",
-    corpo: {
-      nome: "Profissional de Teste",
-      email,
-      cbo: "225130",
-      numeroConselho: String(10000 + seqCpf),
-      ufConselho: "SP",
-      unidade: "UBS Centro",
-      equipe: "Equipe 1",
-      microarea: "01",
-      cpf: gerarCpf(),
-      cns: "",
-      nascimento: "1990-01-15",
-      sexo: "feminino",
-      cor: "branca",
-      etnia: "",
-      naturalidade: "São Paulo",
-      nacionalidade: "Brasil",
-      escolaridade: "superior_completo",
-      telefone: "11999999999",
-      cep: "01310100",
-      logradouro: "Rua A",
-      numero: "10",
-      complemento: "",
-      bairro: "Centro",
-      municipio: "São Paulo",
-      uf: "SP",
-      cnes: "",
-      cnpj: "",
-      tipoVinculo: "",
-      cargaHoraria: null,
-      clienteId,
-    },
+    corpo: { ...dadosProfissional(email), clienteId },
   });
   assert.equal(criado.status, 201, JSON.stringify(criado.json));
   const profissionalId = criado.json.id as string;
@@ -297,6 +308,7 @@ beforeEach(async () => {
   await pool.query("delete from pedido_senha");
   chamadas.length = 0;
   logs.length = 0;
+  aoDefinirSenha = null;
 });
 
 function lerFonte(relativo: string): string {
@@ -650,4 +662,467 @@ test("C1: o pedido seguinte apaga origens de mais de 90 dias e tentativas de mai
   assert.deepEqual(origens.get(ladoA.usuarioId), [null, null]);
   assert.deepEqual(origens.get(ladoB.usuarioId), ["10.0.0.2", "10.0.0.2"]);
   assert.equal(await totalTentativas(), 1);
+});
+
+type AcaoPedido = "aprovar" | "suspeito";
+
+async function abrirPedido(lado: { usuarioId: string; email: string }): Promise<string> {
+  await esqueci(lado.email);
+  const linhas = await pool.query<{ id: string }>(
+    "select id from pedido_senha where usuario_id = $1 and situacao in ('aberto', 'aprovado')",
+    [lado.usuarioId],
+  );
+  return linhas.rows[0]!.id;
+}
+
+function decidir(id: string, acao: AcaoPedido, token = "tok-gestor-a", conferencia = "RG com foto") {
+  return pedir(`/pedidos-senha/${id}/${acao}`, {
+    method: "POST",
+    token,
+    corpo: acao === "aprovar" ? { conferencia } : undefined,
+  });
+}
+
+async function listar(token = "tok-gestor-a") {
+  const resposta = await pedir("/pedidos-senha", { token });
+  assert.equal(resposta.status, 200, JSON.stringify(resposta.json));
+  return resposta.json as { aguardando: number; pedidos: Record<string, unknown>[] };
+}
+
+async function linhaDoPedido(id: string) {
+  const linhas = await pool.query("select * from pedido_senha where id = $1", [id]);
+  return linhas.rows[0];
+}
+
+/** Só as linhas deste card, na ordem alfabética do campo. */
+async function auditoriaDe(profissionalId: string) {
+  const linhas = await pool.query(
+    `select autor_id, campo, valor_anterior, valor_novo from auditoria
+     where ficha = 'profissional' and ficha_id = $1 and campo like '%senha%'
+     order by campo, valor_novo`,
+    [profissionalId],
+  );
+  return linhas.rows;
+}
+
+const daPorta = (porta: string) => chamadas.filter((item) => item.porta === porta);
+
+async function contaDe(usuarioId: string): Promise<string> {
+  const linhas = await pool.query("select conta_id from usuario where id = $1", [usuarioId]);
+  return linhas.rows[0].conta_id;
+}
+
+/** Para a porta no meio: `chegou` resolve quando ela é chamada, e `soltar` a deixa terminar. */
+function pararPorta() {
+  const chegou = Promise.withResolvers<void>();
+  const solta = Promise.withResolvers<void>();
+  aoDefinirSenha = async () => {
+    chegou.resolve();
+    await solta.promise;
+  };
+  return { chegou: chegou.promise, soltar: () => solta.resolve() };
+}
+
+/** Prova que a outra requisição chegou ao banco e está parada numa trava. */
+async function esperarBloqueio(): Promise<void> {
+  const limite = performance.now() + 5_000;
+  while (performance.now() < limite) {
+    const linhas = await pool.query(
+      `select count(*)::int as n from pg_stat_activity
+       where datname = current_database() and wait_event_type = 'Lock'`,
+    );
+    if (linhas.rows[0].n > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail("ninguém ficou esperando a trava");
+}
+
+test("C2: aprovar devolve a senha uma vez, fecha com autor e conferência e audita", async () => {
+  const pessoa = await criarProfissional(ladoA.clienteId);
+  const id = await abrirPedido(pessoa);
+  assert.equal((await listar()).aguardando, 1);
+
+  const resposta = await decidir(id, "aprovar", "tok-gestor-a", "  RG com foto  ");
+  assert.equal(resposta.status, 200);
+  assert.equal(resposta.headers.get("cache-control"), "no-store");
+  assert.deepEqual(Object.keys(resposta.json), ["senhaTemporaria"]);
+  const senha = resposta.json.senhaTemporaria as string;
+  assert.match(senha, /^[A-Za-z0-9]{16}$/);
+  assert.deepEqual(
+    daPorta("definirSenhaTemporaria").map((item) => item.argumentos),
+    [[await contaDe(pessoa.usuarioId), senha]],
+  );
+
+  const linha = await linhaDoPedido(id);
+  assert.equal(linha.situacao, "aprovado");
+  assert.equal(linha.decidido_por, ladoA.gestorId);
+  assert.equal(linha.conferencia, "RG com foto");
+  assert.equal(linha.senha_incerta_em, null);
+  const autor_id = ladoA.gestorId;
+  assert.deepEqual(await auditoriaDe(pessoa.profissionalId), [
+    { autor_id, campo: "conferencia_senha", valor_anterior: null, valor_novo: "RG com foto" },
+    { autor_id, campo: "pedido_senha", valor_anterior: "aberto", valor_novo: "aprovado" },
+    { autor_id, campo: "senha_temporaria", valor_anterior: null, valor_novo: null },
+  ]);
+
+  const { aguardando, pedidos: listados } = await listar();
+  assert.equal(aguardando, 0);
+  const { abertoEm, ultimoPedidoEm, decididoEm, ...resto } = listados[0]!;
+  for (const data of [abertoEm, ultimoPedidoEm, decididoEm]) {
+    assert.equal(new Date(data as string).toISOString(), data);
+  }
+  assert.match(String(resto.primeiraOrigem), /^10\.40\.0\.\d+$/);
+  assert.deepEqual(resto, {
+    id,
+    profissionalId: pessoa.profissionalId,
+    nome: "Profissional de Teste",
+    email: pessoa.email,
+    unidade: "UBS Centro",
+    clienteNome: "Cliente a",
+    situacao: "aprovado",
+    vezes: 1,
+    primeiraOrigem: resto.primeiraOrigem,
+    ultimaOrigem: resto.primeiraOrigem,
+    conferencia: "RG com foto",
+    decididoPor: "Pessoa gestor",
+    concluidoEm: null,
+    pediuDeNovo: false,
+    senhaIncerta: false,
+    suspeitosAntes: 0,
+  });
+
+  const guardado = await pool.query(
+    `select (select count(*) from pedido_senha t where t::text like $1)::int
+          + (select count(*) from auditoria t where t::text like $1)::int as n`,
+    [`%${senha}%`],
+  );
+  assert.equal(guardado.rows[0].n, 0);
+  assert.ok(!logs.join("\n").includes(senha));
+});
+
+test("C2: conferência ausente, fora do tamanho ou com documento é 400 sem trocar a senha", async () => {
+  const id = await abrirPedido(ladoA);
+  const casos: [unknown, string][] = [
+    [undefined, MENSAGEM_SEM_CONFERENCIA],
+    [{}, MENSAGEM_SEM_CONFERENCIA],
+    [{ conferencia: 123 }, MENSAGEM_SEM_CONFERENCIA],
+    [{ conferencia: " RG " }, MENSAGEM_SEM_CONFERENCIA],
+    [{ conferencia: "😀a" }, MENSAGEM_SEM_CONFERENCIA],
+    [{ conferencia: "RG com\0foto" }, MENSAGEM_SEM_CONFERENCIA],
+    [{ conferencia: "a".repeat(201) }, MENSAGEM_SEM_CONFERENCIA],
+    [{ conferencia: "CPF 123.456.789-09" }, MENSAGEM_DOCUMENTO],
+    [{ conferencia: "conferido em 24.12.2026" }, MENSAGEM_DOCUMENTO],
+  ];
+  for (const [corpo, mensagem] of casos) {
+    const resposta = await pedir(`/pedidos-senha/${id}/aprovar`, {
+      method: "POST",
+      token: "tok-gestor-a",
+      corpo,
+    });
+    assert.equal(resposta.status, 400, JSON.stringify(corpo));
+    assert.deepEqual(resposta.json, { mensagem });
+  }
+  assert.deepEqual(daPorta("definirSenhaTemporaria"), []);
+  const linha = await linhaDoPedido(id);
+  assert.deepEqual([linha.situacao, linha.senha_incerta_em], ["aberto", null]);
+
+  assert.equal((await decidir(id, "aprovar", undefined, "RG em 24/12/2026")).status, 200);
+  assert.equal((await decidir(id, "aprovar", undefined, "a".repeat(200))).status, 200);
+});
+
+test("C2: gerar outra senha guarda as duas conferências, e pedir de novo só avisa", async () => {
+  const pessoa = await criarProfissional(ladoA.clienteId);
+  const id = await abrirPedido(pessoa);
+  const primeira = await decidir(id, "aprovar", "tok-gestor-a", "Crachá e RG");
+
+  await esqueci(pessoa.email);
+  const repetido = await linhaDoPedido(id);
+  assert.deepEqual(
+    [repetido.situacao, repetido.decidido_por, repetido.vezes],
+    ["aprovado", ladoA.gestorId, 2],
+  );
+  const aviso = await listar();
+  assert.equal(aviso.aguardando, 1);
+  assert.equal(aviso.pedidos[0]!.pediuDeNovo, true);
+
+  const segunda = await decidir(id, "aprovar", "tok-admin", "CNH com foto");
+  assert.equal(segunda.status, 200);
+  assert.notEqual(segunda.json.senhaTemporaria, primeira.json.senhaTemporaria);
+  const depois = await listar();
+  assert.equal(depois.aguardando, 0);
+  assert.equal(depois.pedidos[0]!.pediuDeNovo, false);
+  assert.equal(depois.pedidos[0]!.decididoPor, "Pessoa admin");
+  const auditoria = await auditoriaDe(pessoa.profissionalId);
+  assert.deepEqual(
+    auditoria.filter((item) => item.campo === "conferencia_senha").map((item) => item.valor_novo).sort(),
+    ["CNH com foto", "Crachá e RG"],
+  );
+});
+
+test("C2: duas aprovações simultâneas trocam a senha uma depois da outra", async () => {
+  const id = await abrirPedido(ladoA);
+  let emCurso = 0;
+  let maximo = 0;
+  let gravada = "";
+  const { chegou, soltar } = pararPorta();
+  const parar = aoDefinirSenha!;
+  aoDefinirSenha = async (sub, senha) => {
+    emCurso += 1;
+    maximo = Math.max(maximo, emCurso);
+    await parar(sub, senha);
+    gravada = senha;
+    emCurso -= 1;
+  };
+  const terminadas: { senha: string; conferencia: string }[] = [];
+  const aprovar = async (conferencia: string) => {
+    const resposta = await decidir(id, "aprovar", "tok-gestor-a", conferencia);
+    assert.equal(resposta.status, 200);
+    terminadas.push({ senha: resposta.json.senhaTemporaria, conferencia });
+  };
+  const primeira = aprovar("primeira");
+  await chegou;
+  const segunda = aprovar("segunda");
+  try {
+    await esperarBloqueio();
+    assert.equal(daPorta("definirSenhaTemporaria").length, 1);
+  } finally {
+    soltar();
+    await Promise.all([primeira, segunda]);
+  }
+  assert.equal(maximo, 1);
+  assert.equal(daPorta("definirSenhaTemporaria").length, 2);
+  const ultima = terminadas.find((item) => item.conferencia === "segunda")!;
+  assert.equal(ultima.senha, gravada);
+  assert.equal((await linhaDoPedido(id)).conferencia, "segunda");
+});
+
+test("C2: editar a ficha espera a aprovação, e a marca de incerteza já está gravada", async () => {
+  const pessoa = await criarProfissional(ladoA.clienteId);
+  const id = await abrirPedido(pessoa);
+  const { chegou, soltar } = pararPorta();
+  const aprovacao = decidir(id, "aprovar");
+  await chegou;
+  const edicao = pedir(`/profissionais/${pessoa.profissionalId}`, {
+    method: "PATCH",
+    token: "tok-gestor-a",
+    corpo: dadosProfissional(pessoa.email),
+  });
+  try {
+    assert.ok((await linhaDoPedido(id)).senha_incerta_em);
+    await esperarBloqueio();
+    assert.deepEqual(daPorta("atualizarLogin"), []);
+  } finally {
+    soltar();
+    await Promise.all([aprovacao, edicao]);
+  }
+  assert.equal((await aprovacao).status, 200);
+  assert.equal((await edicao).status, 200, JSON.stringify((await edicao).json));
+  assert.equal(daPorta("atualizarLogin").length, 1);
+  assert.equal((await linhaDoPedido(id)).senha_incerta_em, null);
+});
+
+test("C2: falha na autenticação deixa o pedido incerto até gerar outra senha", async () => {
+  const pessoa = await criarProfissional(ladoA.clienteId);
+  const id = await abrirPedido(pessoa);
+  aoDefinirSenha = async () => {
+    throw new Error("autenticação fora");
+  };
+  const falha = await decidir(id, "aprovar");
+  assert.equal(falha.status, 502);
+  assert.deepEqual(falha.json, { mensagem: MENSAGEM_INCERTA });
+  assert.deepEqual(await auditoriaDe(pessoa.profissionalId), [
+    {
+      autor_id: ladoA.gestorId,
+      campo: "senha_temporaria_incerta",
+      valor_anterior: null,
+      valor_novo: null,
+    },
+  ]);
+  const [incerto] = (await listar()).pedidos;
+  assert.deepEqual([incerto!.situacao, incerto!.senhaIncerta], ["aberto", true]);
+  const tentada = daPorta("definirSenhaTemporaria")[0]!.argumentos[1] as string;
+  assert.ok(!logs.join("\n").includes(tentada));
+  const conta_id = await contaDe(pessoa.usuarioId);
+  assert.deepEqual(logs, [JSON.stringify({ evento: "senha_temporaria_incerta", conta_id })]);
+
+  const fechar = await decidir(id, "suspeito");
+  assert.equal(fechar.status, 409);
+  assert.deepEqual(fechar.json, { mensagem: MENSAGEM_FECHAR_INCERTO });
+
+  aoDefinirSenha = null;
+  assert.equal((await decidir(id, "aprovar")).status, 200);
+  assert.equal((await listar()).pedidos[0]!.senhaIncerta, false);
+});
+
+test("C2: falha do banco depois de trocar a senha também é resultado incerto", async () => {
+  const pessoa = await criarProfissional(ladoA.clienteId);
+  const id = await abrirPedido(pessoa);
+  await pool.query(`
+    create function falhar_conferencia() returns trigger as $$
+    begin raise exception 'falha simulada'; end;
+    $$ language plpgsql;
+    create trigger trg_falhar_conferencia before insert on auditoria
+      for each row when (new.campo = 'conferencia_senha') execute function falhar_conferencia();
+  `);
+  try {
+    const falha = await decidir(id, "aprovar");
+    assert.equal(falha.status, 502);
+    assert.deepEqual(falha.json, { mensagem: MENSAGEM_INCERTA });
+  } finally {
+    await pool.query(
+      "drop trigger trg_falhar_conferencia on auditoria; drop function falhar_conferencia()",
+    );
+  }
+  const linha = await linhaDoPedido(id);
+  assert.equal(linha.situacao, "aberto");
+  assert.ok(linha.senha_incerta_em);
+  assert.deepEqual(
+    (await auditoriaDe(pessoa.profissionalId)).map((item) => item.campo),
+    ["senha_temporaria_incerta"],
+  );
+});
+
+test("C2: profissional bloqueado depois do pedido não recebe senha", async () => {
+  const pessoa = await criarProfissional(ladoA.clienteId);
+  const id = await abrirPedido(pessoa);
+  await pool.query("update usuario set situacao = 'bloqueado' where id = $1", [pessoa.usuarioId]);
+  const resposta = await decidir(id, "aprovar");
+  assert.equal(resposta.status, 409);
+  assert.deepEqual(resposta.json, { mensagem: "O profissional não está ativo." });
+  assert.deepEqual(daPorta("definirSenhaTemporaria"), []);
+  assert.equal((await linhaDoPedido(id)).senha_incerta_em, null);
+});
+
+test("C2: suspeito fecha o pedido sem mexer na conta, e o próximo pedido mostra o histórico", async () => {
+  const pessoa = await criarProfissional(ladoA.clienteId);
+  const id = await abrirPedido(pessoa);
+  const resposta = await decidir(id, "suspeito");
+  assert.equal(resposta.status, 200);
+  assert.deepEqual(resposta.json, { situacao: "suspeito" });
+  assert.deepEqual(await auditoriaDe(pessoa.profissionalId), [
+    {
+      autor_id: ladoA.gestorId,
+      campo: "pedido_senha",
+      valor_anterior: "aberto",
+      valor_novo: "suspeito",
+    },
+  ]);
+  const linha = await linhaDoPedido(id);
+  assert.equal(linha.decidido_por, ladoA.gestorId);
+  assert.ok(linha.decidido_em);
+
+  for (const acao of ["aprovar", "suspeito"] as const) {
+    const repetida = await decidir(id, acao);
+    assert.equal(repetida.status, 409, acao);
+    assert.deepEqual(repetida.json, { mensagem: MENSAGEM_DECIDIDO }, acao);
+  }
+
+  const novo = await abrirPedido(pessoa);
+  assert.notEqual(novo, id);
+  const { aguardando, pedidos: listados } = await listar();
+  assert.equal(aguardando, 1);
+  assert.deepEqual(
+    listados.map((item) => [item.id, item.suspeitosAntes]),
+    [
+      [novo, 1],
+      [id, 0],
+    ],
+  );
+
+  assert.equal((await decidir(novo, "aprovar")).status, 200);
+  assert.equal((await decidir(novo, "suspeito")).status, 409);
+  assert.equal(daPorta("definirSenhaTemporaria").length, 1);
+});
+
+test("C2: id que não existe ou não é UUID responde 404", async () => {
+  for (const id of ["abc", randomUUID()]) {
+    for (const acao of ["aprovar", "suspeito"] as const) {
+      const resposta = await decidir(id, acao, "tok-admin");
+      assert.equal(resposta.status, 404, `${id} ${acao}`);
+      assert.deepEqual(resposta.json, { mensagem: MENSAGEM_NAO_ENCONTRADO });
+    }
+  }
+});
+
+test("C4: gestor só vê e decide pedido do próprio cliente, e o admin vê todos", async () => {
+  const idA = await abrirPedido(ladoA);
+  const idB = await abrirPedido(ladoB);
+  const doA = await listar("tok-gestor-a");
+  assert.equal(doA.aguardando, 1);
+  assert.deepEqual(doA.pedidos.map((item) => item.id), [idA]);
+  const doAdmin = await listar("tok-admin");
+  assert.equal(doAdmin.aguardando, 2);
+  assert.deepEqual(
+    doAdmin.pedidos.map((item) => [item.id, item.clienteNome]),
+    [
+      [idB, "Cliente b"],
+      [idA, "Cliente a"],
+    ],
+  );
+
+  const antes = await linhaDoPedido(idB);
+  const auditoriaAntes = await auditoriaDe(ladoB.profissionalId);
+  for (const acao of ["aprovar", "suspeito"] as const) {
+    const resposta = await decidir(idB, acao, "tok-gestor-a");
+    assert.equal(resposta.status, 404, acao);
+    assert.deepEqual(resposta.json, { mensagem: MENSAGEM_NAO_ENCONTRADO });
+  }
+  assert.deepEqual(await linhaDoPedido(idB), antes);
+  assert.deepEqual(await auditoriaDe(ladoB.profissionalId), auditoriaAntes);
+  assert.deepEqual(daPorta("definirSenhaTemporaria"), []);
+  assert.equal((await decidir(idB, "aprovar", "tok-gestor-b")).status, 200);
+});
+
+test("C4: pedido de conta que não é de profissional fica fora da lista e da aprovação", async () => {
+  const pessoa = await criarProfissional(ladoA.clienteId);
+  await pool.query("update usuario set perfil = 'gestor', tipo = 'gestor' where id = $1", [
+    pessoa.usuarioId,
+  ]);
+  const id = randomUUID();
+  await pool.query(
+    "insert into pedido_senha (id, usuario_id, situacao) values ($1, $2, 'aberto')",
+    [id, pessoa.usuarioId],
+  );
+  for (const token of ["tok-gestor-a", "tok-admin"]) {
+    assert.deepEqual(await listar(token), { aguardando: 0, pedidos: [] });
+    for (const acao of ["aprovar", "suspeito"] as const) {
+      assert.equal((await decidir(id, acao, token)).status, 404, `${token} ${acao}`);
+    }
+  }
+  assert.deepEqual(daPorta("definirSenhaTemporaria"), []);
+});
+
+test("C4: profissional e paciente recebem 403 nas três rotas, e sem token é 401", async () => {
+  const id = await abrirPedido(ladoA);
+  const paciente = await criarUsuarioLocal("paciente", ladoA.clienteId);
+  tokens.set("tok-medicina", {
+    sub: await contaDe(ladoA.usuarioId),
+    email: ladoA.email,
+    name: "Profissional de Teste",
+    papeis: ["medicina"],
+  });
+  tokens.set("tok-cidadao", {
+    sub: paciente.contaId,
+    email: paciente.email,
+    name: "Pessoa paciente",
+    papeis: ["cidadao"],
+  });
+  for (const [token, status] of [
+    ["tok-medicina", 403],
+    ["tok-cidadao", 403],
+    [undefined, 401],
+  ] as const) {
+    const respostas = [
+      await pedir("/pedidos-senha", { token }),
+      await pedir(`/pedidos-senha/${id}/aprovar`, {
+        method: "POST",
+        token,
+        corpo: { conferencia: "RG com foto" },
+      }),
+      await pedir(`/pedidos-senha/${id}/suspeito`, { method: "POST", token }),
+    ];
+    assert.deepEqual(respostas.map((item) => item.status), [status, status, status], token);
+  }
+  assert.equal((await linhaDoPedido(id)).situacao, "aberto");
+  assert.deepEqual(daPorta("definirSenhaTemporaria"), []);
 });

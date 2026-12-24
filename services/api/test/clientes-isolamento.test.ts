@@ -2048,6 +2048,9 @@ test("varredura de rotas em app.module.ts cobre todos os controllers registrados
     "POST /gestao/usuarios",
     "GET /gestao/usuarios",
     "POST /gestao/usuarios/:id/inativar",
+    "GET /pedidos-senha",
+    "POST /pedidos-senha/:id/aprovar",
+    "POST /pedidos-senha/:id/suspeito",
   ]);
 
   const nomesMetodo: Record<number, string> = {
