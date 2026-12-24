@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 1
 Toca: `services/api/test/atendimento-senha.test.ts`, `services/api/src/auth/`
@@ -38,9 +38,9 @@ Worktree nova não traz `node_modules`: rode antes `pnpm install --frozen-lockfi
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 
