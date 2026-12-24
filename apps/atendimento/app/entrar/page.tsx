@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { consultarAcesso, entrarComSenha, revogar } from "../credencial";
 import { esquecerSessao, estadoGuardado, lerToken, lerUsuario } from "../sessao";
 import { entrar, estacao } from "../textos";
@@ -15,6 +15,8 @@ export default function Entrar() {
   const [semConfirmar, setSemConfirmar] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const [enviando, setEnviando] = useState(false);
+  // Quem envia o formulário escolheu entrar com outra credencial: a consulta que estava em curso não decide mais.
+  const enviosRef = useRef(0);
 
   useEffect(() => {
     const parametros = new URLSearchParams(window.location.search);
@@ -26,6 +28,7 @@ export default function Entrar() {
 
   useEffect(() => {
     let ativo = true;
+    const envios = enviosRef.current;
 
     async function conferirSessaoGuardada() {
       const token = lerToken();
@@ -38,8 +41,8 @@ export default function Entrar() {
       }
 
       const decisao = await consultarAcesso(token, usuario?.papel, "sessao");
-      // O formulário pode ter guardado outra sessão enquanto a consulta corria.
-      if (!ativo || lerToken() !== token) return;
+      // O formulário pode ter sido enviado, ou já ter guardado outra sessão, enquanto a consulta corria.
+      if (!ativo || enviosRef.current !== envios || lerToken() !== token) return;
       if (decisao.tipo === "estacao") {
         window.location.assign("/estacao");
       } else if (decisao.tipo === "primeira-senha") {
@@ -50,7 +53,7 @@ export default function Entrar() {
         const confirmado = await revogar(token);
         const trocouDeSessao = lerToken() !== token;
         esquecerSessao(token);
-        if (!ativo || trocouDeSessao) return;
+        if (!ativo || enviosRef.current !== envios || trocouDeSessao) return;
         setAviso(decisao.motivo === "inativa" ? entrar.erroInativa : entrar.sessaoTerminou);
         if (!confirmado) setSaidaPendente(true);
       }
@@ -72,6 +75,7 @@ export default function Entrar() {
       return;
     }
     setErro("");
+    enviosRef.current += 1;
     setEnviando(true);
     try {
       const resultado = await entrarComSenha(loginInformado, senha);

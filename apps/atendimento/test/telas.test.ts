@@ -63,6 +63,15 @@ test("a homepage troca o botão pela sessão e nunca revoga nem apaga", () => {
   assert.ok(!fonte.includes("esquecerSessao"));
 });
 
+test("um envio do formulário de /entrar descarta a consulta da sessão antiga", () => {
+  const fonte = ler("entrar/page.tsx");
+  const envio = fonte.indexOf("enviosRef.current += 1");
+  assert.ok(envio > 0 && envio < fonte.indexOf("await entrarComSenha("));
+  const guarda = fonte.indexOf("enviosRef.current !== envios");
+  assert.ok(guarda > fonte.indexOf("await consultarAcesso("));
+  assert.ok(guarda < fonte.indexOf('window.location.assign("/estacao")'));
+});
+
 test("as telas usam as frases exatas dos critérios de aceite", () => {
   assert.equal(home.h1, "Estação de Atendimento da UBS");
   assert.equal(entrar.erroPerfil, "Esta entrada é só para profissionais ativos da equipe.");
