@@ -124,7 +124,8 @@ export default function Entrar() {
           </button>
         </p>
       ) : null}
-      <form onSubmit={aoEnviar} noValidate>
+      {/* Antes de o JavaScript carregar, o envio é o nativo: em GET, a senha iria para a URL. */}
+      <form method="post" onSubmit={aoEnviar} noValidate>
         <div className="field">
           <label htmlFor="login">{entrar.login}</label>
           <input

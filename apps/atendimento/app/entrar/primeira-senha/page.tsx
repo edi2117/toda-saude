@@ -133,7 +133,7 @@ export default function PrimeiraSenha() {
   return (
     <Cartao kicker={primeiraSenha.kicker} titulo={primeiraSenha.h1}>
       <p className="login-note">{primeiraSenha.lead}</p>
-      <form onSubmit={aoEnviar} noValidate>
+      <form method="post" onSubmit={aoEnviar} noValidate>
         <div className="field">
           <label htmlFor="senha-nova">{primeiraSenha.nova}</label>
           <input

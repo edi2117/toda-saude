@@ -72,6 +72,14 @@ test("um envio do formulário de /entrar descarta a consulta da sessão antiga",
   assert.ok(guarda < fonte.indexOf('window.location.assign("/estacao")'));
 });
 
+test("os formulários com senha nunca a enviam pela URL", () => {
+  for (const arquivo of ["entrar/page.tsx", "entrar/primeira-senha/page.tsx"]) {
+    const formularios = ler(arquivo).match(/<form\b[^>]*>/g) ?? [];
+    assert.equal(formularios.length, 1, arquivo);
+    assert.ok(formularios[0].includes('method="post"'), arquivo);
+  }
+});
+
 test("as telas que mostram Saindo… recarregam quando o navegador as restaura", () => {
   const gancho = ler("recarregar-ao-voltar.ts");
   assert.ok(gancho.includes('addEventListener("pageshow"'));
