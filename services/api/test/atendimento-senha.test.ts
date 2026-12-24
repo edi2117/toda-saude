@@ -648,6 +648,52 @@ test("CA3: banco que falha antes da troca responde 409 sem enviar a senha", asyn
   }
 });
 
+test("CA3: erro de SQL dentro da transação responde 409, desfaz tudo e devolve a conexão", async (t) => {
+  const casos: Array<[string, RegExp]> = [
+    ["begin", /^begin/],
+    ["lock da conta", /for update nowait/],
+    ["update da situação", /^update usuario/],
+    ["auditoria da situação", /insert into auditoria/],
+  ];
+  for (const [nome, alvoSql] of casos) {
+    await t.test(nome, async () => {
+      const prof = await criarProfissional("convite_pendente");
+      const fake = portasDe(prof);
+      const poolFalha = poolComFalhaEm(alvoSql, new Error("falha simulada do banco"));
+      const ctrl = new AtendimentoSenhaController(poolFalha, fake.portas);
+      await esperarRecusa(
+        () => ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }),
+        409,
+        SALVAR_DEPOIS,
+      );
+      assert.deepEqual(fake.senhasEnviadas, []);
+      assert.equal(pool.idleCount, pool.totalCount, "conexão presa no pool");
+      assert.equal(await lerSituacao(prof.usuarioId), "convite_pendente");
+      assert.deepEqual(await lerAuditoria(prof.usuarioId), []);
+    });
+  }
+});
+
+test("CA3: conta bloqueada entre a primeira leitura e o lock não troca a senha", async () => {
+  const prof = await criarProfissional("ativo");
+  const fake = portasDe(prof);
+  const poolBloqueia = embrulharPool({
+    async connect() {
+      await pool.query("update usuario set situacao = 'bloqueado' where id = $1", [prof.usuarioId]);
+      return pool.connect();
+    },
+  });
+  const ctrl = new AtendimentoSenhaController(poolBloqueia, fake.portas);
+  await esperarRecusa(
+    () => ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }),
+    403,
+    "Esta conta está inativa.",
+  );
+  assert.deepEqual(fake.senhasEnviadas, []);
+  assert.equal(await lerSituacao(prof.usuarioId), "bloqueado");
+  assert.deepEqual(await lerAuditoria(prof.usuarioId), []);
+});
+
 test("CA3: a quarta troca simultânea é recusada sem abrir conexão", async () => {
   const trava = criarTrava();
   const todasPresas = criarTrava();
