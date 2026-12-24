@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 2
 Depende de: 1
 Toca: `services/api/src/senha/pedidos.service.ts`, `services/api/src/senha/pedidos.controller.ts`, `services/api/src/app.module.ts`, `services/api/test/pedidos-senha.test.ts`, `services/api/test/clientes-isolamento.test.ts`
@@ -40,9 +40,9 @@ Fora: as três rotas da gestão, `GET /eu`, telas.
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 
