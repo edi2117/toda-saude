@@ -7,6 +7,8 @@ import {
   CHAVE_USUARIO,
   decidirAcesso,
   decidirPorValidar,
+  deveReconsultar,
+  enderecoDaRecusa,
   esquecerSessao,
   estadoGuardado,
   lerToken,
@@ -171,4 +173,26 @@ test("estadoGuardado separa sessão ausente, órfã e aproveitável", () => {
   assert.equal(estadoGuardado("t", null), "orfa");
   assert.equal(estadoGuardado("t", { ...MEDICA, papel: "gestao" }), "orfa");
   assert.equal(estadoGuardado("t", MEDICA), "ok");
+});
+
+test("CA3/CA5: a recusa leva a /entrar com o motivo e a saída pendente", () => {
+  assert.equal(enderecoDaRecusa("perfil", true), "/entrar?motivo=sessao");
+  assert.equal(enderecoDaRecusa("inativa", true), "/entrar?motivo=inativa");
+  assert.equal(enderecoDaRecusa("perfil", false), "/entrar?motivo=sessao&saida=pendente");
+  assert.equal(enderecoDaRecusa("inativa", false), "/entrar?motivo=inativa&saida=pendente");
+});
+
+test("CA5: só reconsulta com a aba visível, a estação pronta, sem consulta em curso e depois do intervalo", () => {
+  const momento = {
+    visivel: true,
+    pronto: true,
+    emCurso: false,
+    desdeUltimaMs: 60_001,
+    intervaloMs: 60_000,
+  };
+  assert.equal(deveReconsultar(momento), true);
+  assert.equal(deveReconsultar({ ...momento, visivel: false }), false);
+  assert.equal(deveReconsultar({ ...momento, pronto: false }), false);
+  assert.equal(deveReconsultar({ ...momento, emCurso: true }), false);
+  assert.equal(deveReconsultar({ ...momento, desdeUltimaMs: 60_000 }), false);
 });

@@ -50,6 +50,26 @@ test("a estação abre mesmo quando o navegador não regrava o papel atual", () 
   );
 });
 
+test("trocar de paciente limpa o rascunho da conduta", () => {
+  assert.match(
+    ler("estacao/estacao-view.tsx"),
+    /function escolherPaciente\(id: string\) \{[^}]*limparFormulario\(tipoConduta\);\s*\}/,
+  );
+});
+
+test("depois de Sair, nenhuma consulta em curso redireciona a estação", () => {
+  const fonte = ler("estacao/page.tsx");
+  assert.ok(
+    fonte.includes("const descartada = () => saindoRef.current || consultaRef.current !== numero;"),
+  );
+  const redirecionamentos = [...fonte.matchAll(/window\.location\.replace\(/g)];
+  assert.equal(redirecionamentos.length, 3);
+  for (const { index } of redirecionamentos) {
+    const ultimaEspera = fonte.lastIndexOf("await ", index);
+    assert.ok(fonte.slice(ultimaEspera, index).includes("if (descartada()) return;"));
+  }
+});
+
 test("nenhum arquivo do app aponta para esqueci-senha até o #40 criar a rota", () => {
   const arquivos = readdirSync(app, { recursive: true, withFileTypes: true }).filter((item) =>
     item.isFile(),

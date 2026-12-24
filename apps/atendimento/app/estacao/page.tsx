@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { consultarAcesso, revogar, sairDaEstacao } from "../credencial";
 import {
+  deveReconsultar,
+  enderecoDaRecusa,
   esquecerSessao,
   estadoGuardado,
   guardarSessao,
@@ -79,8 +81,7 @@ export default function Estacao() {
     const confirmado = await revogar(token);
     if (descartada()) return;
     esquecerSessao();
-    const motivo = decisao.motivo === "inativa" ? "inativa" : "sessao";
-    window.location.replace(`/entrar?motivo=${motivo}${confirmado ? "" : "&saida=pendente"}`);
+    window.location.replace(enderecoDaRecusa(decisao.motivo, confirmado));
   }
 
   useEffect(() => {
@@ -92,10 +93,14 @@ export default function Estacao() {
 
   useEffect(() => {
     function aoMudarVisibilidade() {
-      if (document.visibilityState !== "visible" || estado !== "pronto") return;
-      if (emCursoRef.current) return;
-      if (Date.now() - ultimaConsultaRef.current <= INTERVALO_RECONSULTA_MS) return;
-      void consultar("segundo-plano");
+      const reconsultar = deveReconsultar({
+        visivel: document.visibilityState === "visible",
+        pronto: estado === "pronto",
+        emCurso: emCursoRef.current,
+        desdeUltimaMs: Date.now() - ultimaConsultaRef.current,
+        intervaloMs: INTERVALO_RECONSULTA_MS,
+      });
+      if (reconsultar) void consultar("segundo-plano");
     }
     document.addEventListener("visibilitychange", aoMudarVisibilidade);
     return () => document.removeEventListener("visibilitychange", aoMudarVisibilidade);

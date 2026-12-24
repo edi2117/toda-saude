@@ -114,6 +114,22 @@ export function decidirAcesso(
   return { tipo: "estacao", situacao: "ativo", papel: corpo.papel };
 }
 
+export function enderecoDaRecusa(motivo: "perfil" | "inativa", confirmado: boolean): string {
+  const motivoDaUrl = motivo === "inativa" ? "inativa" : "sessao";
+  return `/entrar?motivo=${motivoDaUrl}${confirmado ? "" : "&saida=pendente"}`;
+}
+
+export function deveReconsultar(momento: {
+  visivel: boolean;
+  pronto: boolean;
+  emCurso: boolean;
+  desdeUltimaMs: number;
+  intervaloMs: number;
+}): boolean {
+  if (!momento.visivel || !momento.pronto || momento.emCurso) return false;
+  return momento.desdeUltimaMs > momento.intervaloMs;
+}
+
 function comoObjeto(valor: unknown): Record<string, unknown> {
   return valor && typeof valor === "object" ? (valor as Record<string, unknown>) : {};
 }

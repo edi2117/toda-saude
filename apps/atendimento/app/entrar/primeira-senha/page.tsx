@@ -8,7 +8,13 @@ import {
   trocarPrimeiraSenha,
 } from "../../credencial";
 import { useRecarregarAoVoltar } from "../../recarregar-ao-voltar";
-import { esquecerSessao, estadoGuardado, lerToken, lerUsuario } from "../../sessao";
+import {
+  enderecoDaRecusa,
+  esquecerSessao,
+  estadoGuardado,
+  lerToken,
+  lerUsuario,
+} from "../../sessao";
 import { entrar, estacao, primeiraSenha } from "../../textos";
 import { Cartao } from "../cartao";
 
@@ -55,10 +61,7 @@ export default function PrimeiraSenha() {
       } else {
         const confirmado = await revogar(token);
         esquecerSessao(token);
-        const motivo = decisao.motivo === "inativa" ? "inativa" : "sessao";
-        window.location.replace(
-          `/entrar?motivo=${motivo}${confirmado ? "" : "&saida=pendente"}`,
-        );
+        window.location.replace(enderecoDaRecusa(decisao.motivo, confirmado));
       }
     }
 
