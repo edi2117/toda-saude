@@ -1,4 +1,4 @@
-❌ Status: Not Started
+✅ Status: Complete
 Onda: 1
 Depende de: —
 Toca: `services/api/src/auth/guard.ts`, `services/api/src/auth/validar.controller.ts`, `services/api/src/auth/portas.ts`, `services/api/src/auth/autenticacao.ts`, `services/api/src/auth/atendimento-senha.controller.ts`, `services/api/src/app.module.ts`, `services/api/test/clientes-isolamento.test.ts`, `services/api/test/atendimento-senha.test.ts`
@@ -43,9 +43,9 @@ Worktree nova não traz `node_modules`: rode antes `pnpm install --frozen-lockfi
 
 ## Completion Checklist
 
-- [ ] Everything in scope implemented per the spec
-- [ ] Verification command(s) green
-- [ ] Code compiles; no unused imports/variables
+- [x] Everything in scope implemented per the spec
+- [x] Verification command(s) green
+- [x] Code compiles; no unused imports/variables
 
 ## Workflow
 
