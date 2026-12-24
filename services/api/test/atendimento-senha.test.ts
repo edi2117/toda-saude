@@ -2,11 +2,12 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Pool } from "pg";
+import { Logger } from "@nestjs/common";
+import type { Pool, PoolClient } from "pg";
 import { ErroHttp } from "../src/auth/erro.ts";
 import type {
   IdentidadeToken,
@@ -35,6 +36,7 @@ let banco: Awaited<ReturnType<typeof abrirBancoDescartavel>>;
 let pool: Pool;
 let ValidarController: ValidarCtor;
 let AtendimentoSenhaController: AtendimentoSenhaCtor;
+let portasDaAutenticacao: (env: NodeJS.ProcessEnv) => PortasAutenticacao;
 
 async function importarCompilado<T>(arquivo: string, nome: string): Promise<T> {
   const modulo = (await import(pathToFileURL(path.join(pastaBuild, arquivo)).href)) as Record<
@@ -66,6 +68,7 @@ before(async () => {
     "auth/atendimento-senha.controller.js",
     "AtendimentoSenhaController",
   );
+  portasDaAutenticacao = await importarCompilado("auth/autenticacao.js", "portasDaAutenticacao");
 
   banco = await abrirBancoDescartavel("todasaude_g104_");
   pool = criarPool(banco.url);
@@ -272,4 +275,593 @@ test("CA4: validar recusa profissional com papel cidadao na autenticação", asy
 
   assert.equal(status, 403);
   assert.deepEqual(corpo, { erro: "sem_permissao", mensagem: "Sem permissão." });
+});
+
+const SALVAR_DEPOIS = "Não foi possível salvar agora. Tente de novo em instantes.";
+const EM_ATUALIZACAO = "Esta conta está sendo atualizada. Tente de novo em instantes.";
+const NAO_ATUALIZOU = "Não foi possível atualizar a senha.";
+const JA_TROCADA = "A senha desta conta já foi trocada.";
+
+type Prof = Awaited<ReturnType<typeof criarProfissional>>;
+
+function contaDe(prof: Prof, papeis: string[], senhaTemporaria = true): UsuarioAdmin {
+  return { email: prof.email, nome: "Ana Souza", papeis, senhaTemporaria };
+}
+
+function portasDe(
+  prof: Prof,
+  conta: UsuarioAdmin | (() => Promise<UsuarioAdmin>) = contaDe(prof, ["medicina"]),
+  definirSenhaDefinitiva?: (id: string, senha: string) => Promise<void>,
+) {
+  return criarPortas({
+    tokens: { t: identidadeDe(prof, "medicina") },
+    contas: { [prof.sub]: conta },
+    definirSenhaDefinitiva,
+  });
+}
+
+function criarTrava() {
+  let liberar!: () => void;
+  const liberada = new Promise<void>((resolve) => {
+    liberar = resolve;
+  });
+  return { liberada, liberar };
+}
+
+async function comPrazo<T>(promessa: Promise<T>, oQue: string): Promise<T> {
+  let relogio: NodeJS.Timeout | undefined;
+  const prazo = new Promise<never>((_, reject) => {
+    relogio = setTimeout(() => reject(new Error(`Demorou demais: ${oQue}`)), 10_000);
+  });
+  try {
+    return await Promise.race([promessa, prazo]);
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+
+/** Pool que repassa tudo ao real, menos o que o caso troca. */
+function embrulharPool(trocas: { query?: unknown; connect?: unknown }): Pool {
+  return {
+    query: (...args: unknown[]) => (pool.query as (...a: unknown[]) => unknown)(...args),
+    connect: () => pool.connect(),
+    ...trocas,
+  } as unknown as Pool;
+}
+
+async function validar(portas: PortasAutenticacao) {
+  const resposta: { status: number; corpo: unknown } = { status: 0, corpo: null };
+  await new ValidarController(pool, portas).validar("Bearer t", {
+    status(c) {
+      resposta.status = c;
+      return {
+        json(b) {
+          resposta.corpo = b;
+        },
+      };
+    },
+  });
+  return resposta;
+}
+
+test("CA3: troca com sucesso em ativo grava só trocar-senha", async () => {
+  const prof = await criarProfissional("ativo");
+  const fake = portasDe(prof);
+
+  const ctrl = new AtendimentoSenhaController(pool, fake.portas);
+  assert.deepEqual(await ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }), { ok: true });
+
+  assert.deepEqual(fake.senhasEnviadas, [{ sub: prof.sub, senha: "Definitiva123" }]);
+  assert.equal(await lerSituacao(prof.usuarioId), "ativo");
+  assert.deepEqual(
+    (await lerAuditoria(prof.usuarioId)).map((linha) => linha.acao),
+    ["trocar-senha"],
+  );
+});
+
+test("CA3: senha nova de 8 e de 128 caracteres é aceita", async () => {
+  for (const tamanho of [8, 128]) {
+    const prof = await criarProfissional("ativo");
+    const ctrl = new AtendimentoSenhaController(pool, portasDe(prof).portas);
+    assert.deepEqual(await ctrl.trocar("Bearer t", { senhaNova: "a".repeat(tamanho) }), {
+      ok: true,
+    });
+  }
+});
+
+test("CA3: senha repetida responde 400 e não muda a situação", async () => {
+  const prof = await criarProfissional("convite_pendente");
+  const mensagem = "A senha nova precisa ser diferente da temporária.";
+  const fake = portasDe(prof, undefined, async () => {
+    throw new ErroHttp(400, mensagem);
+  });
+
+  const ctrl = new AtendimentoSenhaController(pool, fake.portas);
+  await esperarRecusa(() => ctrl.trocar("Bearer t", { senhaNova: "Temp12345" }), 400, mensagem);
+
+  assert.equal(await lerSituacao(prof.usuarioId), "convite_pendente");
+  assert.deepEqual(await lerAuditoria(prof.usuarioId), []);
+});
+
+test("CA3: recusas não chamam a autenticação para gravar nem mudam a situação", async (t) => {
+  type Caso = {
+    nome: string;
+    situacao?: "ativo" | "convite_pendente" | "bloqueado";
+    perfil?: { perfil: string; tipo: string };
+    papeis?: string[];
+    senhaTemporaria?: boolean;
+    autorizacao?: string | null;
+    senhaNova?: unknown;
+    status: number;
+    mensagem: string;
+  };
+  const tamanho = "A senha nova precisa ter de 8 a 128 caracteres.";
+  const casos: Caso[] = [
+    { nome: "sem token", autorizacao: null, status: 401, mensagem: "Sessão inválida." },
+    {
+      nome: "token desconhecido",
+      autorizacao: "Bearer outro",
+      status: 401,
+      mensagem: "Sessão inválida.",
+    },
+    { nome: "conta cidadao", papeis: ["cidadao"], status: 403, mensagem: "Sem permissão." },
+    {
+      nome: "conta gestao com usuário admin",
+      papeis: ["gestao"],
+      perfil: { perfil: "admin", tipo: "administrador" },
+      status: 403,
+      mensagem: "Sem permissão.",
+    },
+    {
+      nome: "conta enfermagem com usuário paciente",
+      papeis: ["enfermagem"],
+      perfil: { perfil: "paciente", tipo: "cidadao" },
+      status: 403,
+      mensagem: "Sem permissão.",
+    },
+    {
+      nome: "conta bloqueada",
+      situacao: "bloqueado",
+      status: 403,
+      mensagem: "Esta conta está inativa.",
+    },
+    { nome: "senha já trocada", senhaTemporaria: false, status: 403, mensagem: JA_TROCADA },
+    { nome: "senha com 7", senhaNova: "a".repeat(7), status: 400, mensagem: tamanho },
+    { nome: "senha com 129", senhaNova: "a".repeat(129), status: 400, mensagem: tamanho },
+    { nome: "senha que não é texto", senhaNova: 12345678, status: 400, mensagem: tamanho },
+  ];
+
+  for (const caso of casos) {
+    await t.test(caso.nome, async () => {
+      const situacao = caso.situacao ?? "convite_pendente";
+      const prof = await criarProfissional(situacao);
+      if (caso.perfil) {
+        await pool.query("delete from profissional where usuario_id = $1", [prof.usuarioId]);
+        await pool.query(
+          "update usuario set perfil = $2, tipo = $3, cliente_id = $4 where id = $1",
+          [
+            prof.usuarioId,
+            caso.perfil.perfil,
+            caso.perfil.tipo,
+            caso.perfil.perfil === "admin" ? null : SEMENTE,
+          ],
+        );
+      }
+      const fake = portasDe(
+        prof,
+        contaDe(prof, caso.papeis ?? ["medicina"], caso.senhaTemporaria ?? true),
+      );
+      const ctrl = new AtendimentoSenhaController(pool, fake.portas);
+      const autorizacao = caso.autorizacao === null ? undefined : (caso.autorizacao ?? "Bearer t");
+
+      await esperarRecusa(
+        () => ctrl.trocar(autorizacao, { senhaNova: caso.senhaNova ?? "Definitiva123" }),
+        caso.status,
+        caso.mensagem,
+      );
+
+      assert.deepEqual(fake.senhasEnviadas, []);
+      assert.equal(await lerSituacao(prof.usuarioId), situacao);
+      assert.deepEqual(await lerAuditoria(prof.usuarioId), []);
+    });
+  }
+});
+
+test("CA3: token de conta sem linha em usuario responde 401", async () => {
+  const prof: Prof = {
+    sub: `sub-sem-linha-${randomUUID()}`,
+    usuarioId: randomUUID(),
+    fichaId: randomUUID(),
+    email: `sem-linha-${randomUUID()}@todasaude.local`,
+  };
+  const fake = portasDe(prof);
+  const ctrl = new AtendimentoSenhaController(pool, fake.portas);
+  await esperarRecusa(
+    () => ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }),
+    401,
+    "Sessão inválida.",
+  );
+  assert.deepEqual(fake.senhasEnviadas, []);
+});
+
+test("CA3: dois envios simultâneos da mesma conta chamam a autenticação uma vez só", async () => {
+  const prof = await criarProfissional("convite_pendente");
+  const trava = criarTrava();
+  const fake = portasDe(prof, undefined, () => trava.liberada);
+  const ctrl = new AtendimentoSenhaController(pool, fake.portas);
+
+  const envios = [
+    ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }),
+    ctrl.trocar("Bearer t", { senhaNova: "Definitiva456" }),
+  ];
+  const resultados = Promise.allSettled(envios);
+  try {
+    // O vencedor fica preso na trava, então quem termina primeiro é o recusado.
+    await esperarRecusa(
+      () => comPrazo(Promise.race(envios), "recusa do segundo envio"),
+      409,
+      EM_ATUALIZACAO,
+    );
+  } finally {
+    trava.liberar();
+  }
+
+  const fim = await resultados;
+  assert.deepEqual(fim.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(fake.senhasEnviadas.length, 1);
+  assert.equal(await lerSituacao(prof.usuarioId), "ativo");
+});
+
+test("CA3: envio em sequência para na releitura feita com o lock", async () => {
+  const prof = await criarProfissional("convite_pendente");
+  let leituras = 0;
+  const fake = portasDe(prof, async () => {
+    leituras += 1;
+    return contaDe(prof, ["medicina"], leituras === 1);
+  });
+
+  const ctrl = new AtendimentoSenhaController(pool, fake.portas);
+  await esperarRecusa(
+    () => ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }),
+    403,
+    JA_TROCADA,
+  );
+
+  assert.equal(leituras, 2);
+  assert.deepEqual(fake.senhasEnviadas, []);
+  assert.equal(await lerSituacao(prof.usuarioId), "convite_pendente");
+});
+
+test("CA3: erro ao ler a conta, antes ou depois do lock, responde 409 e libera a conexão", async () => {
+  for (const leituraQueFalha of [1, 2]) {
+    const prof = await criarProfissional("convite_pendente");
+    let leituras = 0;
+    const fake = portasDe(prof, async () => {
+      leituras += 1;
+      if (leituras === leituraQueFalha) {
+        throw new ErroHttp(502, "Não foi possível confirmar o login.");
+      }
+      return contaDe(prof, ["medicina"]);
+    });
+
+    const ctrl = new AtendimentoSenhaController(pool, fake.portas);
+    await esperarRecusa(
+      () => ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }),
+      409,
+      SALVAR_DEPOIS,
+    );
+
+    assert.equal(leituras, leituraQueFalha);
+    assert.deepEqual(fake.senhasEnviadas, []);
+    assert.equal(pool.idleCount, pool.totalCount, "conexão presa no pool");
+    assert.equal(await lerSituacao(prof.usuarioId), "convite_pendente");
+    assert.deepEqual(await lerAuditoria(prof.usuarioId), []);
+  }
+});
+
+test("CA3: commit que falha vira resultado incerto e descarta a conexão", async () => {
+  const prof = await criarProfissional("convite_pendente");
+  const fake = portasDe(prof);
+  const liberacoes: unknown[] = [];
+  const poolCommitFalha = embrulharPool({
+    async connect() {
+      const cliente = await pool.connect();
+      return new Proxy(cliente, {
+        get(alvo, chave) {
+          if (chave === "query") {
+            return (...args: unknown[]) =>
+              args[0] === "commit"
+                ? Promise.reject(new Error("falha simulada no commit"))
+                : (alvo.query as (...a: unknown[]) => unknown)(...args);
+          }
+          if (chave === "release") {
+            return (descartar?: boolean) => {
+              liberacoes.push(descartar);
+              alvo.release(descartar);
+            };
+          }
+          const valor = Reflect.get(alvo, chave) as unknown;
+          return typeof valor === "function" ? valor.bind(alvo) : valor;
+        },
+      }) as PoolClient;
+    },
+  });
+
+  const ctrl = new AtendimentoSenhaController(poolCommitFalha, fake.portas);
+  await esperarRecusa(
+    () => ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }),
+    502,
+    NAO_ATUALIZOU,
+  );
+
+  assert.equal(fake.senhasEnviadas.length, 1);
+  assert.deepEqual(liberacoes, [true]);
+  // A conexão da troca foi descartada: estas leituras saem por outra.
+  assert.equal(await lerSituacao(prof.usuarioId), "convite_pendente");
+  assert.deepEqual(
+    (await lerAuditoria(prof.usuarioId)).map((linha) => linha.acao),
+    ["trocar-senha-incerta"],
+  );
+});
+
+test("CA3: banco que falha antes da troca responde 409 sem enviar a senha", async (t) => {
+  const falhar = () => Promise.reject(new Error("falha simulada do banco"));
+  const casos: Array<[string, Pool]> = [
+    ["pool.connect", embrulharPool({ connect: falhar })],
+    ["leitura de usuario", embrulharPool({ query: falhar })],
+  ];
+  for (const [nome, poolFalha] of casos) {
+    await t.test(nome, async () => {
+      const prof = await criarProfissional("convite_pendente");
+      const fake = portasDe(prof);
+      const ctrl = new AtendimentoSenhaController(poolFalha, fake.portas);
+      await esperarRecusa(
+        () => ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }),
+        409,
+        SALVAR_DEPOIS,
+      );
+      assert.deepEqual(fake.senhasEnviadas, []);
+      assert.equal(await lerSituacao(prof.usuarioId), "convite_pendente");
+      assert.deepEqual(await lerAuditoria(prof.usuarioId), []);
+    });
+  }
+});
+
+test("CA3: a quarta troca simultânea é recusada sem abrir conexão", async () => {
+  const trava = criarTrava();
+  const todasPresas = criarTrava();
+  let presas = 0;
+  const presos = await Promise.all([1, 2, 3].map(() => criarProfissional("ativo")));
+  const emCurso = presos.map((prof) => {
+    const fake = portasDe(prof, undefined, () => {
+      presas += 1;
+      if (presas === 3) todasPresas.liberar();
+      return trava.liberada;
+    });
+    return new AtendimentoSenhaController(pool, fake.portas).trocar("Bearer t", {
+      senhaNova: "Definitiva123",
+    });
+  });
+  const resultados = Promise.allSettled(emCurso);
+
+  const prof = await criarProfissional("ativo");
+  const fake = portasDe(prof);
+  let conexoes = 0;
+  const poolContado = embrulharPool({
+    connect() {
+      conexoes += 1;
+      return pool.connect();
+    },
+  });
+  const ctrl = new AtendimentoSenhaController(poolContado, fake.portas);
+
+  try {
+    await comPrazo(todasPresas.liberada, "três trocas presas");
+    await esperarRecusa(
+      () => ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }),
+      409,
+      "Muitas trocas de senha ao mesmo tempo. Tente de novo em instantes.",
+    );
+    assert.equal(conexoes, 0);
+    assert.deepEqual(fake.senhasEnviadas, []);
+  } finally {
+    trava.liberar();
+  }
+
+  assert.deepEqual(
+    (await resultados).map((r) => r.status),
+    ["fulfilled", "fulfilled", "fulfilled"],
+  );
+  assert.deepEqual(await ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }), { ok: true });
+  assert.equal(conexoes, 1);
+});
+
+test("CA3: falha na auditoria trocar-senha mantém 200 e loga a conta, sem a senha", async () => {
+  const prof = await criarProfissional("ativo");
+  const fake = portasDe(prof);
+  const poolFalhaAuditoria = embrulharPool({
+    query: (sql: unknown, ...resto: unknown[]) =>
+      typeof sql === "string" && sql.includes("insert into auditoria")
+        ? Promise.reject(new Error("falha simulada auditoria trocar-senha"))
+        : (pool.query as (...a: unknown[]) => unknown)(sql, ...resto),
+  });
+
+  const linhas: string[] = [];
+  const anotar = (mensagem: unknown) => {
+    linhas.push(String(mensagem));
+  };
+  Logger.overrideLogger({ log: anotar, warn: anotar, error: anotar });
+  try {
+    const ctrl = new AtendimentoSenhaController(poolFalhaAuditoria, fake.portas);
+    assert.deepEqual(await ctrl.trocar("Bearer t", { senhaNova: "Definitiva123" }), { ok: true });
+  } finally {
+    Logger.overrideLogger(true);
+  }
+
+  assert.deepEqual(linhas, [`Falha ao gravar auditoria trocar-senha conta_id=${prof.sub}`]);
+  assert.deepEqual(await lerAuditoria(prof.usuarioId), []);
+});
+
+test("CA4: validar aceita profissional com papel odontologia", async () => {
+  const prof = await criarProfissional("ativo");
+  const { status, corpo } = await validar(
+    portasDe(prof, contaDe(prof, ["odontologia"], false)).portas,
+  );
+  assert.equal(status, 200);
+  assert.deepEqual(corpo, {
+    usuarioId: prof.usuarioId,
+    perfil: "profissional",
+    situacao: "ativo",
+    acoesRequeridas: [],
+    clienteId: null,
+    clienteNome: null,
+  });
+});
+
+test("CA2: validar aceita convite_pendente com UPDATE_PASSWORD pendente", async () => {
+  const prof = await criarProfissional("convite_pendente");
+  const { status, corpo } = await validar(portasDe(prof).portas);
+  assert.equal(status, 200);
+  assert.deepEqual(corpo, {
+    usuarioId: prof.usuarioId,
+    perfil: "profissional",
+    situacao: "convite_pendente",
+    acoesRequeridas: ["UPDATE_PASSWORD"],
+    clienteId: null,
+    clienteNome: null,
+  });
+});
+
+function lerFonte(arquivo: string): string {
+  return readFileSync(path.join(raiz, "services/api/src", arquivo), "utf8");
+}
+
+function trecho(fonte: string, inicio: string, fim: string): string {
+  const de = fonte.indexOf(inicio);
+  assert.notEqual(de, -1, `trecho ausente: ${inicio}`);
+  const ate = fonte.indexOf(fim, de + inicio.length);
+  assert.notEqual(ate, -1, `fim de trecho ausente: ${fim}`);
+  return fonte.slice(de, ate);
+}
+
+test("app.module registra AtendimentoSenhaController em PUT atendimento/senha", () => {
+  assert.match(
+    lerFonte("app.module.ts"),
+    /controllers:\s*\[[^\]]*\bAtendimentoSenhaController\b[^\]]*\]/,
+  );
+  assert.ok(
+    lerFonte("auth/atendimento-senha.controller.ts").includes('@Put("atendimento/senha")'),
+  );
+});
+
+test("Timeout: só a troca do atendimento passa prazo à autenticação", () => {
+  const autenticacao = lerFonte("auth/autenticacao.ts");
+  const atendimento = lerFonte("auth/atendimento-senha.controller.ts");
+  const comSinal = "AbortSignal.timeout(prazoMs)";
+
+  assert.ok(
+    trecho(
+      autenticacao,
+      "async definirSenhaDefinitiva(",
+      "async lerAcoesRequeridas(",
+    ).includes(comSinal),
+  );
+  assert.ok(trecho(autenticacao, "async function pedir", "\n}\n").includes(comSinal));
+  assert.ok(!trecho(autenticacao, "async function enviar", "\n}\n").includes("AbortSignal"));
+
+  assert.match(atendimento, /definirSenhaDefinitiva\([^)]*,\s*10_000\s*\)/);
+  assert.equal(atendimento.match(/lerContaAutenticacao\([^)]*,\s*5_000\s*\)/g)?.length, 2);
+  assert.match(
+    lerFonte("auth/gestao-senha.controller.ts"),
+    /definirSenhaDefinitiva\(\s*identidade\.sub,\s*senhaNova\s*\)/,
+  );
+});
+
+test("Timeout: autenticação lenta vira 502 e o sinal só vai quando há prazo", async (t) => {
+  const portas = portasDaAutenticacao({
+    AUTENTICACAO_URL: "http://autenticacao.invalid",
+    AUTENTICACAO_CHAVE: "chave-de-teste",
+  });
+  const definir = portas.definirSenhaDefinitiva;
+  assert.ok(definir);
+  const sinais: Array<AbortSignal | null | undefined> = [];
+
+  async function comFetch(
+    falso: (init: RequestInit | undefined) => Promise<Response>,
+    acao: () => Promise<void>,
+  ) {
+    const original = globalThis.fetch;
+    sinais.length = 0;
+    globalThis.fetch = (_url, init) => {
+      sinais.push(init?.signal);
+      return falso(init);
+    };
+    try {
+      await acao();
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+  const estourar = () =>
+    Promise.reject(new DOMException("The operation timed out.", "TimeoutError"));
+  /** Só termina quando o sinal aborta; o relógio evita teste preso se ele não vier. */
+  const nuncaResponder = (init: RequestInit | undefined) =>
+    new Promise<Response>((_, reject) => {
+      const relogio = setTimeout(() => reject(new Error("sinal não abortou")), 5_000);
+      init?.signal?.addEventListener("abort", () => {
+        clearTimeout(relogio);
+        reject(init.signal?.reason);
+      });
+    });
+  const recusa502 = (mensagem: string) => (erro: unknown) => {
+    const e = erro as { status?: unknown; message?: unknown };
+    assert.equal(e.status, 502);
+    assert.equal(e.message, mensagem);
+    return true;
+  };
+  const semLogin = recusa502("Não foi possível confirmar o login.");
+  const semSenha = recusa502(NAO_ATUALIZOU);
+
+  await t.test("fetch que estoura", () =>
+    comFetch(estourar, async () => {
+      await assert.rejects(portas.lerUsuario("sub", 5_000), semLogin);
+      assert.equal(await portas.verificarToken("t"), null);
+      await assert.rejects(definir("sub", "Definitiva123", 10_000), semSenha);
+      assert.ok(sinais[0] instanceof AbortSignal);
+      assert.equal(sinais[1], undefined);
+      assert.ok(sinais[2] instanceof AbortSignal);
+    }),
+  );
+
+  await t.test("autenticação que não responde é abortada no prazo", () =>
+    comFetch(nuncaResponder, async () => {
+      await assert.rejects(portas.lerUsuario("sub", 20), semLogin);
+      await assert.rejects(definir("sub", "Definitiva123", 20), semSenha);
+      assert.deepEqual(
+        sinais.map((sinal) => sinal?.aborted),
+        [true, true],
+      );
+    }),
+  );
+
+  await t.test("corpo que não chega", () =>
+    comFetch(
+      async () =>
+        ({ ok: true, status: 200, json: () => estourar() }) as unknown as Response,
+      async () => {
+        await assert.rejects(portas.lerUsuario("sub", 5_000), semLogin);
+      },
+    ),
+  );
+
+  await t.test("sem prazo não há sinal", () =>
+    comFetch(
+      async () => Response.json({ papel: "medicina", senhaTemporaria: true }),
+      async () => {
+        await portas.lerUsuario("sub");
+        await definir("sub", "Definitiva123");
+        assert.deepEqual(sinais, [undefined, undefined]);
+      },
+    ),
+  );
 });
