@@ -12,7 +12,7 @@ Versão de 24 dez 2026, para `origin/dev` em `003d145`. Substitui a de 13 dez 20
 ## Execution
 - Repo: `edi2117/toda-saude` (worktree `toda-saude-40-esqueci-senha/`)
 - Base branch: `dev`
-- Feature branch: `feat/40-esqueci-senha`
+- Feature branch: `feat/40-esqueci-senha-dev` (branch nova porque `feat/40-esqueci-senha` já tem a PR #47 mergeada só com a spec antiga)
 - **Ordem de entrega: a PR deste card só entra na `dev` depois do #104.** Autenticação, API, api-client e gestão podem ser implementados antes. As telas do atendimento e o QA do C3 começam com `origin/dev` já contendo o #104, trazido por merge para a feature branch. Checagem: `git grep -n 'atendimento/senha' origin/dev -- services/api/src` devolve a rota. Basta ali a rota e `/entrar/primeira-senha`; a estação completa não é necessária. Sem a rota, a implementação dessas partes para e avisa. O motivo está em Technical Decisions.
 
 ## Requisitos & critérios de aceite
