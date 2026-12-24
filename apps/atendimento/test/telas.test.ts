@@ -79,6 +79,17 @@ test("um envio do formulário de /entrar descarta a consulta da sessão antiga",
   assert.ok(guarda < fonte.indexOf('window.location.assign("/estacao")'));
 });
 
+test("um login que falha confere de novo a sessão antiga, sem sair do formulário", () => {
+  const fonte = ler("entrar/page.tsx");
+  const envio = fonte.slice(fonte.indexOf("async function aoEnviar("), fonte.indexOf("  return (\n    <Cartao"));
+  assert.equal(envio.match(/conferirDepoisDaFalha\(\);/g)?.length, 2);
+  assert.ok(fonte.includes("setConferencia({ navegar: false })"));
+  assert.ok(fonte.includes('if (conferencia.navegar) window.location.assign("/estacao")'));
+  assert.ok(
+    fonte.includes('if (conferencia.navegar) window.location.assign("/entrar/primeira-senha")'),
+  );
+});
+
 test("os formulários com senha nunca a enviam pela URL", () => {
   for (const arquivo of ["entrar/page.tsx", "entrar/primeira-senha/page.tsx"]) {
     const formularios = ler(arquivo).match(/<form\b[^>]*>/g) ?? [];

@@ -13,7 +13,8 @@ export default function Entrar() {
   const [aviso, setAviso] = useState("");
   const [saidaPendente, setSaidaPendente] = useState(false);
   const [semConfirmar, setSemConfirmar] = useState(false);
-  const [tentativa, setTentativa] = useState(0);
+  // Cada objeto novo refaz a consulta; `navegar: false` confere a sessão sem tirar a pessoa do formulário.
+  const [conferencia, setConferencia] = useState({ navegar: true });
   const [enviando, setEnviando] = useState(false);
   // Quem envia o formulário escolheu entrar com outra credencial: a consulta que estava em curso não decide mais.
   const enviosRef = useRef(0);
@@ -44,9 +45,9 @@ export default function Entrar() {
       // O formulário pode ter sido enviado, ou já ter guardado outra sessão, enquanto a consulta corria.
       if (!ativo || enviosRef.current !== envios || lerToken() !== token) return;
       if (decisao.tipo === "estacao") {
-        window.location.assign("/estacao");
+        if (conferencia.navegar) window.location.assign("/estacao");
       } else if (decisao.tipo === "primeira-senha") {
-        window.location.assign("/entrar/primeira-senha");
+        if (conferencia.navegar) window.location.assign("/entrar/primeira-senha");
       } else if (decisao.tipo === "indisponivel") {
         setSemConfirmar(true);
       } else {
@@ -63,7 +64,14 @@ export default function Entrar() {
     return () => {
       ativo = false;
     };
-  }, [tentativa]);
+  }, [conferencia]);
+
+  // O envio descartou a consulta em curso. Se ele falhou, a sessão antiga ainda guardada precisa de decisão.
+  function conferirDepoisDaFalha() {
+    if (!lerToken()) return;
+    setSemConfirmar(false);
+    setConferencia({ navegar: false });
+  }
 
   async function aoEnviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -82,6 +90,7 @@ export default function Entrar() {
       if (resultado.tipo === "erro") {
         setErro(resultado.mensagem);
         setSaidaPendente(resultado.revogacaoPendente === true);
+        conferirDepoisDaFalha();
         return;
       }
       // O botão "voltar" do navegador pode devolver esta tela como estava.
@@ -91,6 +100,7 @@ export default function Entrar() {
       );
     } catch {
       setErro(entrar.erroServico);
+      conferirDepoisDaFalha();
     } finally {
       setEnviando(false);
     }
@@ -117,7 +127,7 @@ export default function Entrar() {
             disabled={enviando}
             onClick={() => {
               setSemConfirmar(false);
-              setTentativa((valor) => valor + 1);
+              setConferencia({ navegar: true });
             }}
           >
             {estacao.tentar}
