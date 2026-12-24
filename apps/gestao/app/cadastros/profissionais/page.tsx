@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { baixarFotoProfissional, listarProfissionais, type ResumoProfissional } from "@todasaude/api-client";
+import {
+  baixarFotoProfissional,
+  listarPedidosSenha,
+  listarProfissionais,
+  type ResumoProfissional,
+} from "@todasaude/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardFooter } from "@/components/ui/card";
@@ -81,6 +86,7 @@ export default function PaginaProfissionais() {
   const { sessao } = useSessao();
   const [ehAdmin, setEhAdmin] = useState(false);
   const [fichas, setFichas] = useState<ResumoProfissional[] | null>(null);
+  const [aguardando, setAguardando] = useState<number | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [negado, setNegado] = useState(false);
   const [pagina, setPagina] = useState(1);
@@ -109,6 +115,9 @@ export default function PaginaProfissionais() {
         return;
       }
       setFichas(resposta.corpo);
+    });
+    void listarPedidosSenha(urlDaApiPublica(), sessao.token).then((resposta) => {
+      if (ativo && resposta.ok) setAguardando(resposta.corpo.aguardando);
     });
     return () => {
       ativo = false;
@@ -161,9 +170,16 @@ export default function PaginaProfissionais() {
     <>
       <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">Profissionais</h1>
-        <Button asChild size="lg">
-          <Link href="/cadastros/profissionais/novo">Novo profissional</Link>
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button asChild variant="outline" size="lg">
+            <Link href="/cadastros/profissionais/pedidos-senha">
+              {aguardando === null ? "Pedidos de senha" : `Pedidos de senha (${aguardando})`}
+            </Link>
+          </Button>
+          <Button asChild size="lg">
+            <Link href="/cadastros/profissionais/novo">Novo profissional</Link>
+          </Button>
+        </div>
       </div>
       <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <form onSubmit={buscar} className="flex shrink-0 flex-wrap items-end gap-3 px-4 pt-4 pb-1.25">

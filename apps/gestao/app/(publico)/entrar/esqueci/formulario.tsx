@@ -24,8 +24,9 @@ export function Formulario() {
           <p className="kicker">Redefinição de senha</p>
           <h1>Esqueci a senha</h1>
           <p className="lead">
-            Esta troca vale para o login de profissional ou de paciente. Admin e gestor pedem a
-            redefinição a quem opera o sistema.
+            Esta tela só funciona no ambiente de desenvolvimento e só para login de paciente. O
+            paciente recupera a senha pelo app. Profissional pede a senha nova em &quot;Esqueci a
+            senha&quot;, na entrada do atendimento. Admin e gestor pedem a quem opera o sistema.
           </p>
           {mensagem ? <p className={mensagem.startsWith("Senha") ? "hint" : "erro"}>{mensagem}</p> : null}
           <label htmlFor="login">Login</label>
