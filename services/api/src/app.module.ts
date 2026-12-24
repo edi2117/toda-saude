@@ -18,6 +18,7 @@ import { PacienteController } from "./pacientes/paciente.controller.ts";
 import { SessaoController } from "./sessao/sessao.controller.ts";
 import { RecuperacaoSenhaController } from "./senha/recuperacao.controller.ts";
 import { GestaoSenhaController } from "./auth/gestao-senha.controller.ts";
+import { AtendimentoSenhaController } from "./auth/atendimento-senha.controller.ts";
 import { ValidarController } from "./auth/validar.controller.ts";
 import { UsuariosController } from "./usuarios/usuarios.controller.ts";
 
@@ -48,6 +49,7 @@ export class AppModule {
         RecuperacaoSenhaController,
         ValidarController,
         GestaoSenhaController,
+        AtendimentoSenhaController,
         UsuariosController,
       ],
       providers: [

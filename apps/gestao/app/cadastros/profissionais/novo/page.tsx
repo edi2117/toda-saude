@@ -121,7 +121,9 @@ export default function NovoProfissional() {
         <p>{senha}</p>
         <p>Esta senha não aparece de novo.</p>
         <p>http://localhost:3012/entrar</p>
-        <p>Para definir a senha, abra /entrar/esqueci na gestão.</p>
+        <p>
+          Entre na estação com o e-mail do cadastro e esta senha. No primeiro acesso, a estação pede uma senha nova.
+        </p>
         {erro ? <p style={{ fontSize: 14, color: "#9f1239" }}>{erro}</p> : null}
         {erro && arquivo ? (
           <button className="btn primary" type="button" onClick={() => void salvar()}>

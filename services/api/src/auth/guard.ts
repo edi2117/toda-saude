@@ -17,6 +17,8 @@ export type AtorGestao = {
   clienteId: string | null;
 };
 
+export const PAPEIS_CLINICOS = new Set(["medicina", "enfermagem", "odontologia", "apoio"]);
+
 const CONFLITOS_PRESERVADOS = new Set([
   "Não é possível inativar a própria conta.",
   "Não é possível inativar o último administrador ativo.",
@@ -84,9 +86,10 @@ export function lerErroHttp(erro: unknown): { status: number; message: string } 
 export async function lerContaAutenticacao(
   sub: string,
   portas: PortasAutenticacao,
+  prazoMs?: number,
 ): Promise<UsuarioAdmin> {
   try {
-    return await portas.lerUsuario(sub);
+    return await portas.lerUsuario(sub, prazoMs);
   } catch (erro) {
     const http = lerErroHttp(erro);
     if (http) throw new ErroHttp(http.status, http.message);
@@ -102,6 +105,9 @@ export function parPapelPerfilValido(
   const temGestaoUnidade = papeis.includes("gestao_unidade");
   if (perfil === "admin") return temGestao && !temGestaoUnidade;
   if (perfil === "gestor") return temGestaoUnidade && !temGestao;
+  if (perfil === "profissional") {
+    return papeis.length > 0 && papeis.every((papel) => PAPEIS_CLINICOS.has(papel));
+  }
   return false;
 }
 

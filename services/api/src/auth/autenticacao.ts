@@ -40,10 +40,12 @@ export function portasDaAutenticacao(env: NodeJS.ProcessEnv = process.env): Port
         return null;
       }
     },
-    async lerUsuario(sub) {
-      const conta = await pedir<ContaRemota>(`${base}/v1/contas/${sub}`, {
-        headers: { "x-chave-interna": chave },
-      });
+    async lerUsuario(sub, prazoMs) {
+      const conta = await pedir<ContaRemota>(
+        `${base}/v1/contas/${sub}`,
+        { headers: { "x-chave-interna": chave } },
+        prazoMs,
+      );
       if (!conta) throw new ErroHttp(502, "Não foi possível confirmar o login.");
       return admin(conta);
     },
@@ -74,7 +76,7 @@ export function portasDaAutenticacao(env: NodeJS.ProcessEnv = process.env): Port
     async definirSenhaTemporaria(id, senha) {
       await enviar(`${base}/v1/contas/${id}/senha`, "PUT", chave, { senha, temporaria: true });
     },
-    async definirSenhaDefinitiva(id, senha) {
+    async definirSenhaDefinitiva(id, senha, prazoMs) {
       let resposta: Response;
       try {
         resposta = await fetch(`${base}/v1/contas/${encodeURIComponent(id)}/senha`, {
@@ -84,6 +86,7 @@ export function portasDaAutenticacao(env: NodeJS.ProcessEnv = process.env): Port
             "x-chave-interna": chave,
           },
           body: JSON.stringify({ senha, temporaria: false }),
+          ...(prazoMs === undefined ? {} : { signal: AbortSignal.timeout(prazoMs) }),
         });
       } catch {
         throw new ErroHttp(502, "Não foi possível atualizar a senha.");
@@ -137,16 +140,24 @@ function admin(conta: ContaRemota): UsuarioAdmin {
   };
 }
 
-async function pedir<T>(url: string, init: RequestInit): Promise<T | null> {
+async function pedir<T>(url: string, init: RequestInit, prazoMs?: number): Promise<T | null> {
   let resposta: Response;
   try {
-    resposta = await fetch(url, init);
+    resposta = await fetch(
+      url,
+      prazoMs === undefined ? init : { ...init, signal: AbortSignal.timeout(prazoMs) },
+    );
   } catch {
     throw new ErroHttp(502, "Não foi possível confirmar o login.");
   }
   if (resposta.status === 401 || resposta.status === 404) return null;
   if (!resposta.ok) throw new ErroHttp(502, "Não foi possível confirmar o login.");
-  return (await resposta.json()) as T;
+  if (prazoMs === undefined) return (await resposta.json()) as T;
+  try {
+    return (await resposta.json()) as T;
+  } catch {
+    throw new ErroHttp(502, "Não foi possível confirmar o login.");
+  }
 }
 
 async function enviar<T>(url: string, method: string, chave: string, corpo: unknown): Promise<T | null> {
