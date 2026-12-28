@@ -76,7 +76,7 @@ export class ValidarController {
     const perfil = row.perfil as Perfil;
     const situacao = row.situacao;
 
-    if (perfil === "admin" || perfil === "gestor") {
+    if (perfil === "admin" || perfil === "gestor" || perfil === "profissional") {
       let conta;
       try {
         conta = await lerContaAutenticacao(identidade.sub, this.portas);

@@ -32,12 +32,12 @@ export type AtualizacaoLogin = {
 
 export type PortasAutenticacao = {
   verificarToken(token: string): Promise<IdentidadeToken | null>;
-  lerUsuario(sub: string): Promise<UsuarioAdmin>;
+  lerUsuario(sub: string, prazoMs?: number): Promise<UsuarioAdmin>;
   criarUsuario(login: NovoLogin): Promise<{ id: string }>;
   apagarUsuario(id: string): Promise<void>;
   atualizarLogin(pedido: AtualizacaoLogin): Promise<void>;
   definirSenhaTemporaria(id: string, senha: string): Promise<void>;
-  definirSenhaDefinitiva?(id: string, senha: string): Promise<void>;
+  definirSenhaDefinitiva?(id: string, senha: string, prazoMs?: number): Promise<void>;
   lerAcoesRequeridas(id: string): Promise<string[]>;
 };
 
