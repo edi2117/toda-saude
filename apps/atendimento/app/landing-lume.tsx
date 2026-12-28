@@ -728,7 +728,7 @@ export function LandingLume({ comSessao, saidaPendente, acaoTexto, acaoHref }: P
           <h1 id="titulo">
             Estação de Atendimento
             <br />
-            <span>da UBS</span>
+            <span className="accent">da UBS</span>
           </h1>
           <p>{home.lead}</p>
           <div className="actions">
