@@ -149,7 +149,7 @@
   padding: 52px 20px 0;
   pointer-events: none;
 }
-.lume-home .intro h1 span {
+.lume-home .intro h1 .accent {
   color: var(--teal-accent);
 }
 .lume-home .intro .eyebrow,
