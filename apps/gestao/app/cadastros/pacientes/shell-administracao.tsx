@@ -6,10 +6,10 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { garantirUsuarioDaSessao } from "../profissionais/credencial";
 import type { UsuarioSessao } from "../profissionais/sessao";
 
-type GrupoId = "cli" | "prof" | "pac" | "camp" | "prot" | "unid";
+type GrupoId = "agend" | "cli" | "prof" | "pac" | "camp" | "prot" | "unid";
 
 const GRUPOS: {
-  id: GrupoId;
+  id: Exclude<GrupoId, "agend">;
   label: string;
   prefix: string;
   lista: string;
@@ -60,6 +60,12 @@ const GRUPOS: {
 ];
 
 function grupoDoPath(pathname: string): GrupoId | null {
+  if (
+    pathname === "/cadastros/agendamentos" ||
+    pathname.startsWith("/cadastros/agendamentos/")
+  ) {
+    return "agend";
+  }
   for (const g of GRUPOS) {
     if (pathname === g.prefix || pathname.startsWith(`${g.prefix}/`)) return g.id;
   }
@@ -115,6 +121,34 @@ export function ShellAdministracao({ children }: { children: ReactNode }) {
           <Link href="/administracao" className={`menu-item${homeOn ? " on" : ""}`}>
             Home
           </Link>
+          <div>
+            <button
+              type="button"
+              className="menu-item grupo-btn"
+              aria-expanded={aberto === "agend"}
+              aria-controls="sub-agend"
+              onClick={() => alternar("agend")}
+            >
+              Agendamentos
+              <span className="seta" aria-hidden="true" />
+            </button>
+            <div className={`sanfona${aberto === "agend" ? " aberta" : ""}`} id="sub-agend">
+              <div className="sub">
+                <Link
+                  href="/cadastros/agendamentos"
+                  className={`menu-item${pathname === "/cadastros/agendamentos" ? " on" : ""}`}
+                >
+                  Criar Horário / Add Médico
+                </Link>
+                <Link
+                  href="/cadastros/agendamentos/agendar"
+                  className={`menu-item${pathname === "/cadastros/agendamentos/agendar" ? " on" : ""}`}
+                >
+                  Agendar Paciente
+                </Link>
+              </div>
+            </div>
+          </div>
           {GRUPOS.map((grupo) => {
             if (grupo.id === "cli" && !ehAdmin) {
               const clienteOn =

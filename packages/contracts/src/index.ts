@@ -47,3 +47,19 @@ export type {
   RegistroClinicoPaciente,
   SinalVitalPaciente,
 } from "./paciente.ts";
+export {
+  DURACOES_AGENDAMENTO,
+  ESPECIALIDADES_AGENDAMENTO,
+  gerarDatasPeriodo,
+  gerarHorariosGrade,
+} from "./agendamento.ts";
+export type {
+  CorpoAgendarPaciente,
+  CorpoAtribuirMedicoAgendamento,
+  CorpoLoteAgendamento,
+  DuracaoAgendamento,
+  MedicoAgendamento,
+  ResultadoAtribuirMedico,
+  ResultadoLoteAgendamento,
+  SlotAgendamento,
+} from "./agendamento.ts";
