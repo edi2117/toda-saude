@@ -21,6 +21,7 @@ import { GestaoSenhaController } from "./auth/gestao-senha.controller.ts";
 import { AtendimentoSenhaController } from "./auth/atendimento-senha.controller.ts";
 import { ValidarController } from "./auth/validar.controller.ts";
 import { UsuariosController } from "./usuarios/usuarios.controller.ts";
+import { AgendamentosController } from "./agendamentos/agendamentos.controller.ts";
 
 @Module({})
 export class AppModule {
@@ -51,6 +52,7 @@ export class AppModule {
         GestaoSenhaController,
         AtendimentoSenhaController,
         UsuariosController,
+        AgendamentosController,
       ],
       providers: [
         { provide: POOL, useValue: opcoes.pool },

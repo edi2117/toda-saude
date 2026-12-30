@@ -2008,6 +2008,12 @@ test("varredura de rotas em app.module.ts cobre todos os controllers registrados
     "POST /v1/senha/redefinir",
     "POST /v1/auth/validar",
     "PUT /atendimento/senha",
+    "GET /agendamentos/medicos",
+    "GET /agendamentos/slots",
+    "POST /agendamentos/lote",
+    "POST /agendamentos/atribuir-medico",
+    "DELETE /agendamentos/slots/:id/medico",
+    "PATCH /agendamentos/slots/:id/paciente",
   ]);
 
   const ROTAS_PERCORRIDAS = new Set([

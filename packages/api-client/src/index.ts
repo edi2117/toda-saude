@@ -85,3 +85,20 @@ export type {
   RegistroClinicoPaciente,
   SinalVitalPaciente,
 } from "./pacientes";
+
+export {
+  agendarPacienteNoSlot,
+  atribuirMedicoPeriodo,
+  listarMedicosAgendamento,
+  listarSlotsAgendamento,
+  removerMedicoDoSlot,
+  salvarLoteAgendamento,
+} from "./agendamentos";
+export type {
+  CorpoAtribuirMedicoAgendamento,
+  CorpoLoteAgendamento,
+  MedicoAgendamento,
+  ResultadoAtribuirMedico,
+  ResultadoLoteAgendamento,
+  SlotAgendamento,
+} from "./agendamentos";
